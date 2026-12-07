@@ -1,0 +1,187 @@
+/* ============ Leal Gestão · skin profissional ============ */
+:root{--cor:#0f2a4a;--cor-2:#163a63;--noite:#0a1a2e;--ouro:#c9a45c;--ouro-2:#e3c88f;--fundo:#f1f3f7;--texto:#0e1726;--suave:#5f6b7a;--linha:#e6e9ef;--raio:18px;
+  --sombra:0 1px 2px rgba(10,26,46,.04),0 6px 20px rgba(10,26,46,.06);--sombra-2:0 2px 4px rgba(10,26,46,.05),0 14px 34px rgba(10,26,46,.10)}
+body{font-family:"Inter","Segoe UI",system-ui,sans-serif;font-size:16.5px;background:var(--fundo)}
+h1,.serif{font-family:"Playfair Display",Georgia,serif;letter-spacing:-.01em}
+h1{font-size:30px;font-weight:700}
+h2{font-size:12.5px;letter-spacing:.12em}
+.sub{font-size:15.5px}
+
+/* topo (celular) */
+.topo{background:linear-gradient(120deg,var(--noite),var(--cor) 60%,var(--cor-2));height:70px;box-shadow:0 2px 10px rgba(10,26,46,.18)}
+.topo .marca b{font-family:"Playfair Display",Georgia,serif;font-size:19px;letter-spacing:.01em}
+.topo .marca small{color:var(--ouro-2);opacity:.9;font-size:11px;letter-spacing:.16em}
+.logo{width:44px;height:44px;border-radius:12px;box-shadow:0 0 0 1px rgba(201,164,92,.55)}
+.topo-pc{display:none}
+
+/* menu de baixo (celular) */
+.abas{padding-top:8px;box-shadow:0 -6px 24px rgba(10,26,46,.07);border-top:0}
+.abas button{font-size:12px;gap:4px}
+.abas button svg{width:23px;height:23px}
+.abas button.ativa{color:var(--cor)}
+.abas button.ativa svg{background:rgba(201,164,92,.18);border-radius:10px;padding:3px;width:29px;height:29px;margin:-3px 0;color:var(--cor)}
+.lateral-marca,.lateral-pe{display:none}
+
+/* conteúdo */
+main{max-width:1240px;padding:22px 18px 30px}
+.btn{border-radius:12px;padding:10px 16px;font-size:15px}
+.btn.pri{background:linear-gradient(135deg,var(--cor-2),var(--cor));box-shadow:0 4px 12px rgba(15,42,74,.22)}
+.btn.ouro{background:linear-gradient(135deg,var(--ouro-2),var(--ouro));border-color:var(--ouro);color:#2a1d05;box-shadow:0 4px 12px rgba(201,164,92,.35)}
+.lista,.cartao,.num,.bloco,.busca{border-radius:var(--raio);box-shadow:var(--sombra);border-color:var(--linha)}
+.linha{padding:16px 20px}
+.linha .info b{font-size:16.5px}
+.linha .info span{font-size:14px}
+.selo{font-size:13px;padding:5px 12px}
+.nota{border-radius:14px;font-size:14.5px;padding:12px 16px}
+.busca{padding:14px 16px 14px 44px;font-size:16px;background-position:15px center}
+
+/* boas-vindas */
+.boas{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;flex-wrap:wrap;margin:4px 0 20px}
+.boas small{color:var(--ouro);font-weight:600;letter-spacing:.12em;text-transform:uppercase;font-size:12px}
+.boas h1{font-size:34px;margin:4px 0 4px}
+.boas p{margin:0;color:var(--suave)}
+.boas-acoes{display:flex;gap:10px;flex-wrap:wrap}
+
+/* KPIs */
+.kpis{display:grid;grid-template-columns:repeat(2,1fr);gap:12px;margin-bottom:22px}
+@media(min-width:760px){.kpis{grid-template-columns:repeat(4,1fr);gap:18px}}
+.kpi{background:#fff;border-radius:var(--raio);padding:18px 18px 16px;box-shadow:var(--sombra);position:relative;overflow:hidden;border:1px solid var(--linha)}
+.kpi .ic{width:44px;height:44px;border-radius:13px;display:grid;place-items:center;background:#eef2f8;color:var(--cor);margin-bottom:14px}
+.kpi .ic svg{width:23px;height:23px}
+.kpi small{display:block;color:var(--suave);font-size:13.5px;font-weight:500}
+.kpi b{display:block;font-size:27px;letter-spacing:-.02em;margin:3px 0 2px;font-variant-numeric:tabular-nums}
+.kpi span{font-size:13px;color:var(--suave)}
+.kpi.v .ic{background:#e3f4ea;color:var(--verde)}.kpi.v b{color:var(--verde)}
+.kpi.r .ic{background:#fde9e7;color:var(--vermelho)}.kpi.r b{color:var(--vermelho)}
+.kpi.o .ic{background:rgba(201,164,92,.18);color:#8a6a2c}
+.kpi::after{content:"";position:absolute;right:-30px;top:-30px;width:110px;height:110px;border-radius:50%;background:radial-gradient(circle,rgba(15,42,74,.05),transparent 70%)}
+.kpi.destaque{background:linear-gradient(140deg,var(--noite),var(--cor) 55%,var(--cor-2));color:#fff;border:0}
+.kpi.destaque small,.kpi.destaque span{color:rgba(255,255,255,.72)}.kpi.destaque b{color:#fff}
+.kpi.destaque .ic{background:rgba(201,164,92,.22);color:var(--ouro-2)}
+.kpi.destaque::after{background:radial-gradient(circle,rgba(201,164,92,.28),transparent 70%);width:160px;height:160px;right:-50px;top:-50px}
+
+/* painel em duas colunas */
+.painel{display:grid;gap:20px}
+@media(min-width:1100px){.painel{grid-template-columns:minmax(0,1fr) 360px;align-items:start}}
+.bloco{background:#fff;border:1px solid var(--linha);padding:20px;margin-bottom:20px}
+.bloco .lista{box-shadow:none;border:0;border-radius:0;margin:0 -20px -20px}
+.bloco .lista .linha:first-child{border-top:1px solid var(--linha)}
+.bloco-topo{display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;gap:10px}
+.bloco-topo h3{margin:0;font-size:18px;font-family:"Playfair Display",Georgia,serif}
+.bloco-topo a{color:var(--cor);font-weight:600;font-size:14px;text-decoration:none}
+.bloco-topo .contador{background:var(--vermelho-f);color:var(--vermelho);border-radius:99px;font-size:12.5px;font-weight:700;padding:3px 10px}
+.progresso{height:12px;border-radius:99px;background:#eceff4;overflow:hidden;margin:12px 0 10px}
+.progresso i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,var(--ouro),var(--verde))}
+.mes-num{display:flex;align-items:baseline;gap:8px}.mes-num b{font-size:34px;font-family:"Playfair Display",Georgia,serif;color:var(--cor)}.mes-num span{color:var(--suave)}
+.mes-linhas{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:6px}
+.mes-linhas div{background:var(--fundo);border-radius:12px;padding:10px 12px}.mes-linhas small{display:block;color:var(--suave);font-size:12.5px}.mes-linhas b{font-size:16.5px}
+.ocup{display:flex;align-items:center;gap:20px}
+.ocup svg{width:120px;height:120px;flex:none}
+.ocup ul{list-style:none;padding:0;margin:0;font-size:15px}
+.ocup li{display:flex;align-items:center;gap:8px;margin:6px 0}.ocup li i{width:11px;height:11px;border-radius:4px;display:inline-block}
+.pend-lin{display:flex;align-items:center;justify-content:space-between;padding:12px 0;border-top:1px solid var(--linha);text-decoration:none;color:inherit;font-weight:500}
+.pend-lin:first-of-type{border-top:0}
+.pend-lin b{background:var(--fundo);border-radius:99px;min-width:30px;text-align:center;padding:3px 9px;font-size:14px}
+.pend-lin b.r{background:var(--vermelho-f);color:var(--vermelho)}.pend-lin b.a{background:var(--amarelo-f);color:var(--amarelo)}
+.tudo-ok{display:flex;align-items:center;gap:10px;color:var(--verde);font-weight:600;padding:6px 0}
+
+/* avatares */
+.avatar{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;color:#fff;font-weight:700;font-size:15px;flex:none;letter-spacing:.02em}
+.info.com-foto{display:flex;align-items:center;gap:14px}
+.thumb{width:56px;height:56px;border-radius:14px}
+
+/* números antigos (outras telas) */
+.numeros .num{padding:16px 18px}.num b{font-size:23px}
+
+/* ============ computador ============ */
+@media(min-width:900px){
+  body{padding-left:264px;font-size:16px}
+  .topo{left:264px!important;background:rgba(255,255,255,.86);backdrop-filter:blur(10px);color:var(--texto);box-shadow:none;border-bottom:1px solid var(--linha);height:72px;padding:0 32px}
+  .topo .marca{display:none}
+  .topo-pc{display:flex;align-items:center;gap:14px;flex:1}
+  .topo-pc b{font-family:"Playfair Display",Georgia,serif;font-size:22px}
+  .topo-pc span{color:var(--suave);font-size:14px;border-left:1px solid var(--linha);padding-left:14px;text-transform:capitalize}
+  .topo .icone-btn{color:var(--suave);background:#fff;border:1px solid var(--linha);border-radius:12px;padding:10px}
+  main{padding:100px 32px 40px}
+  .abas{top:0!important;width:264px!important;background:linear-gradient(180deg,var(--noite),var(--cor) 70%,#123459);border-right:0!important;padding:0 14px 18px!important;box-shadow:none}
+  .lateral-marca{display:flex;align-items:center;gap:12px;padding:20px 8px 22px;margin:0 0 10px;border-bottom:1px solid rgba(255,255,255,.08)}
+  .lateral-marca .logo{width:46px;height:46px}
+  .lateral-marca b{display:block;color:#fff;font-family:"Playfair Display",Georgia,serif;font-size:20px}
+  .lateral-marca small{color:var(--ouro-2);font-size:10.5px;letter-spacing:.18em;text-transform:uppercase}
+  .abas .rotulo-menu{color:rgba(255,255,255,.4)!important;padding:10px 12px 8px!important;letter-spacing:.14em}
+  .abas button{color:rgba(255,255,255,.74)!important;font-size:15.5px!important;padding:12px 14px!important;border-radius:12px!important;margin-bottom:2px}
+  .abas button svg{opacity:.85}
+  .abas button:hover{background:rgba(255,255,255,.06)!important;color:#fff!important}
+  .abas button.ativa{background:linear-gradient(90deg,rgba(201,164,92,.22),rgba(201,164,92,.06))!important;color:#fff!important;font-weight:600;box-shadow:inset 3px 0 0 var(--ouro)}
+  .abas button.ativa svg{background:none;padding:0;width:23px;height:23px;margin:0;color:var(--ouro-2)}
+  .lateral-pe{display:block;margin-top:auto;padding:14px;border-radius:14px;background:rgba(255,255,255,.06);color:rgba(255,255,255,.8);font-size:13px}
+  .lateral-pe b{display:block;color:#fff;font-size:14px;margin-bottom:2px}
+  .lateral-pe span{color:var(--ouro-2)}
+  .boas h1{font-size:38px}
+  .linha{padding:17px 22px}
+  .bloco{padding:24px}.bloco .lista{margin:0 -24px -24px}
+  .caixa-modal{max-width:640px;padding:28px}
+}
+body.portal{padding-left:0!important}
+body.portal .topo{left:0!important;background:linear-gradient(120deg,var(--noite),var(--cor) 60%,var(--cor-2));color:#fff}
+body.portal .topo .marca{display:flex}body.portal .topo-pc{display:none}
+body.portal main{padding-top:24px}
+
+/* ---- logo maior ---- */
+.logo{width:50px;height:50px}
+@media(min-width:900px){
+  .lateral-marca{flex-direction:column;text-align:center;gap:12px;padding:30px 8px 26px}
+  .lateral-marca .logo{width:96px;height:96px;border-radius:24px;box-shadow:0 0 0 2px rgba(201,164,92,.6),0 12px 30px rgba(0,0,0,.35)}
+  .lateral-marca b{font-size:23px}
+}
+.trava{margin-top:8vh}.trava input{margin-bottom:10px}.trava h1{font-size:32px}
+.trava>span{box-shadow:0 0 0 3px rgba(201,164,92,.5),0 16px 40px rgba(10,26,46,.25)}
+
+/* ---- formulário do contrato ---- */
+.grade{display:grid;grid-template-columns:1fr;gap:0 16px}
+@media(min-width:700px){.grade{grid-template-columns:repeat(2,1fr)}}
+@media(min-width:1100px){.grade{grid-template-columns:repeat(3,1fr)}}
+.grade .inteira{grid-column:1/-1}
+.passo{display:inline-grid;place-items:center;width:28px;height:28px;border-radius:50%;background:var(--cor);color:var(--ouro-2);font-family:Inter,sans-serif;font-size:14px;margin-right:8px;vertical-align:2px}
+.dica-campo{font-size:13.5px;color:var(--suave);background:var(--fundo);border-radius:10px;padding:9px 12px;margin:14px 0 0}
+.form-contrato .btn.grande{max-width:420px;margin:4px 0 30px;font-size:17px;padding:16px}
+.form-contrato label{margin-top:14px}
+
+/* ---- documento timbrado ---- */
+.timbrado{position:relative}
+.timbre-topo{display:flex;align-items:center;gap:14px;padding-bottom:14px;margin-bottom:18px;border-bottom:3px double var(--ouro)}
+.timbre-dir{text-align:right;font-size:12.5px;color:var(--suave);line-height:1.5}
+.timbre-pe{margin-top:30px;padding-top:10px;border-top:1px solid var(--ouro);font-size:11.5px;color:var(--suave);text-align:center}
+.quadro{border:1px solid var(--linha);border-radius:12px;overflow:hidden;margin:0 0 16px;background:#fafbfc}
+.quadro table{width:100%;border-collapse:collapse;font-size:14px}
+.quadro td{padding:8px 12px;border-bottom:1px solid var(--linha);vertical-align:top}.quadro tr:last-child td{border-bottom:0}
+.quadro td:first-child{width:110px;color:var(--suave);font-size:12.5px;text-transform:uppercase;letter-spacing:.06em}
+.contrato-doc h3{font-family:Inter,sans-serif;font-size:13.5px;letter-spacing:.04em}
+.lacuna{color:#a15c00;background:#fff6e5;border-radius:4px;padding:0 3px}
+.doc-tab td{font-size:13.5px}
+.folha-modal .contrato-doc{margin-top:18px}
+.docs-jur .botoes .btn{font-size:14px}
+
+/* ---- financeiro ---- */
+.lancar-rapido{display:flex;gap:10px;flex-wrap:wrap;margin:0 0 20px}
+.lancar-rapido .btn{padding:13px 20px;font-size:15.5px}
+.lancar-rapido .btn b{font-size:20px;line-height:1}
+.btn.entrada{background:#127a48;border-color:#127a48;color:#fff;box-shadow:0 4px 12px rgba(18,122,72,.25)}
+.btn.saida{background:#b42318;border-color:#b42318;color:#fff;box-shadow:0 4px 12px rgba(180,35,24,.22)}
+.mov-ic{width:40px;height:40px;border-radius:12px;display:grid;place-items:center;font-weight:700;font-size:20px;flex:none}
+.mov-ic.e{background:#e3f4ea;color:var(--verde)}.mov-ic.s{background:#fde9e7;color:var(--vermelho)}
+.graf-ano{width:100%;height:150px}
+.legenda{display:flex;gap:16px;font-size:13px;color:var(--suave);margin-top:6px}.legenda i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px}
+.barra-cat{margin:10px 0}.barra-cat div{display:flex;justify-content:space-between;font-size:14px;margin-bottom:5px}
+.barra-cat i{display:block;height:9px;border-radius:99px;background:#eceff4;overflow:hidden}.barra-cat u{display:block;height:100%;background:linear-gradient(90deg,var(--ouro),#b42318);border-radius:99px}
+
+/* ---- impressão do timbrado ---- */
+@media print{
+  @page{size:A4;margin:16mm 16mm 18mm}
+  body{font-size:11pt;background:#fff}
+  .contrato-doc{font-size:11pt}
+  .docs-jur,.boas-acoes{display:none!important}
+  .bloco,.cartao{box-shadow:none!important;border:0!important;padding:0!important}
+}
+
+@media(max-width:759px){.kpi{padding:14px 13px 12px}.kpi b{font-size:19px;white-space:nowrap}.kpi .ic{width:36px;height:36px;margin-bottom:10px}.kpis{gap:10px}.lancar-rapido .btn{flex:1 1 calc(50% - 8px);padding:12px 10px;font-size:14.5px}}

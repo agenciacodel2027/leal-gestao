@@ -3,7 +3,7 @@
    no celular dele e os avisos saírem sozinhos, liga-se a nuvem (ver LEIAME.md). */
 (function () {
   "use strict";
-  var CHAVE = "lealgestao_v1";
+  var CHAVE = "lealgestao_v2";
   var HOJE = semHora(new Date());
 
   // ---------- utilidades ----------
@@ -32,8 +32,8 @@
 
   var MSG_PADRAO = {
     antes: "Olá, {nome}! Tudo bem? 😊\nPassando para lembrar que o aluguel do {imovel} vence no dia {data}, no valor de {valor}.\nPIX: {pix}\nQualquer dúvida, estou à disposição. Obrigado!\n{dono}",
-    dia: "Bom dia, {nome}! Hoje, {data}, vence o aluguel do {imovel} ({valor}).\nPIX: {pix}\nSe já pagou, pode desconsiderar. Obrigado!\n{dono}",
-    atraso: "Olá, {nome}. Tudo bem?\nNão identificamos ainda o pagamento do aluguel do {imovel}, vencido em {data} ({dias} dias), no valor de {valor}.\nPode me confirmar quando consegue acertar? Se já pagou, me mande o comprovante, por favor.\nPIX: {pix}\n{dono}",
+    dia: "Bom dia, {nome}! Seu aluguel vence hoje, {data}.\nImóvel: {imovel}\nValor: {valor}\nPIX: {pix}\nSe já pagou, pode desconsiderar. Obrigado!\n{dono}",
+    atraso: "Olá, {nome}. Tudo bem?\nSeu aluguel do {imovel} está vencido há {dias} dias (vencimento {data}), no valor de {valor}.\nPode me confirmar quando consegue acertar? Se já pagou, me mande o comprovante, por favor.\nPIX: {pix}\n{dono}",
     renovar: "Olá, {nome}! O contrato do {imovel} vence em {fim}. Preparei a renovação para você assinar pelo celular, sem precisar vir até aqui:\n{link}\nQualquer dúvida, é só chamar.\n{dono}"
   };
 
@@ -150,6 +150,7 @@
   }
 
   // ---------- telas ----------
+  var prePessoa = "";
   var aba = "inicio", filtroAlug = "atencao", buscaTxt = "";
   function desenhar() {
     aplicarMarca();
@@ -158,10 +159,14 @@
     if (q.get("inquilino")) return telaPortal(q.get("inquilino"));
     if (q.get("assinar")) return telaAssinar(q.get("assinar"));
     if (D.ajustes.pin && sessionStorage.getItem("lg_ok") !== "1") return telaTrava();
+    if (!D.ajustes.pin && !sessionStorage.getItem("lg_pulou")) return telaCriarSenha();
     aba = partes[0] || "inicio";
-    document.querySelectorAll(".abas button").forEach(function (b) { var mapa = { imovel: "imoveis", vistoria: "vistorias", ficha: "inquilinos", contrato: "inquilinos", solicitacao: "solicitacoes", recibos: "caixa" }; b.classList.toggle("ativa", b.dataset.aba === aba || b.dataset.aba === mapa[aba]); });
-    var t = { inicio: telaInicio, alugueis: telaAlugueis, imoveis: telaImoveis, imovel: telaImovel, vistorias: telaVistorias, vistoria: telaVistoria, caixa: telaCaixa, ajustes: telaAjustes, pendencias: telaPendencias, inquilinos: telaInquilinos, ficha: telaFicha, contrato: telaContrato, recibos: telaRecibos, solicitacoes: telaSolicitacoes, solicitacao: telaSolicitacao, mais: telaMais }[aba] || telaInicio;
+    document.querySelectorAll(".abas button").forEach(function (b) { var mapa = { imovel: "imoveis", vistoria: "vistorias", ficha: "inquilinos", contrato: "juridico", novocontrato: "juridico", solicitacao: "solicitacoes", recibos: "financeiro", caixa: "financeiro" }; b.classList.toggle("ativa", b.dataset.aba === aba || b.dataset.aba === mapa[aba]); });
+    var t = { inicio: telaInicio, alugueis: telaAlugueis, imoveis: telaImoveis, imovel: telaImovel, vistorias: telaVistorias, vistoria: telaVistoria,  ajustes: telaAjustes, pendencias: telaPendencias, inquilinos: telaInquilinos, ficha: telaFicha, contrato: telaContrato, recibos: telaRecibos, solicitacoes: telaSolicitacoes, solicitacao: telaSolicitacao, mais: telaMais, novocontrato: telaNovoContrato, alertas: telaAlertas, juridico: telaJuridico, financeiro: telaFinanceiro, caixa: telaFinanceiro }[aba] || telaInicio;
+    var TIT = { inicio: "Painel", alugueis: "Aluguéis", imoveis: "Imóveis", imovel: "Imóvel", inquilinos: "Inquilinos", ficha: "Ficha do inquilino", contrato: "Contrato de aluguel", novocontrato: "Novo contrato", alertas: "Alertas de WhatsApp", juridico: "Jurídico", financeiro: "Financeiro", vistorias: "Vistorias", vistoria: "Vistoria", caixa: "Caixa", recibos: "Recibos", solicitacoes: "Solicitações", solicitacao: "Solicitação", ajustes: "Ajustes", pendencias: "Pendências", mais: "Mais" };
+    $("#topoTitulo").textContent = TIT[aba] || "Painel"; $("#topoData").textContent = HOJE.toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
     $("#tela").innerHTML = t(partes[1]);
+    if (aba === "novocontrato") { ligarNovoContrato(); if (prePessoa && $("#nPes")) { $("#nPes").value = prePessoa; $("#nPes").onchange(); prePessoa = ""; } }
     var nl = naoLidasDono(); document.querySelectorAll("[data-badge]").forEach(function (e) { e.textContent = nl || ""; e.hidden = !nl; });
     ligar();
     window.scrollTo(0, 0);
@@ -174,10 +179,17 @@
     $("#nomeNegocio").textContent = a.negocio; document.title = a.negocio;
     $("#logo").innerHTML = a.logo ? "<img src='" + a.logo + "' alt=''>" : (a.negocio === "Leal Gestão" ? LOGO : esc(a.negocio.split(" ").map(function (w) { return w[0]; }).join("").slice(0, 2).toUpperCase()));
     var m = document.querySelector("meta[name=theme-color]"); if (m) m.content = a.cor;
+    if ($("#logoLat")) { $("#logoLat").innerHTML = $("#logo").innerHTML; $("#nomeLat").textContent = a.negocio; $("#donoLat").textContent = a.locadorNome && a.locadorNome !== "Proprietário de exemplo" ? a.locadorNome : a.dono; }
   }
   var LOGO = "<svg viewBox='0 0 64 64' style='width:100%;height:100%'><rect width='64' height='64' rx='14' fill='#0f2a4a'/><path d='M14 27 32 14l18 13' fill='none' stroke='#c9a45c' stroke-width='3.6' stroke-linecap='round' stroke-linejoin='round'/><text x='32' y='49' text-anchor='middle' font-family='Georgia,serif' font-size='22' font-weight='700' fill='#fff'>LG</text></svg>";
   function clarear(hex) { var n = parseInt(hex.slice(1), 16), r = n >> 16, g = (n >> 8) & 255, b = n & 255; function f(x) { return Math.round(x + (255 - x) * 0.88); } return "rgb(" + f(r) + "," + f(g) + "," + f(b) + ")"; }
 
+  function avatar(nome) {
+    var n = String(nome || "?"), ini = n.replace(/\(.*\)/, "").trim().split(/\s+/), t = (ini[0][0] + (ini.length > 1 ? ini[ini.length - 1][0] : "")).toUpperCase();
+    var h = 0; for (var i = 0; i < n.length; i++) h = (h * 31 + n.charCodeAt(i)) % 360;
+    var cores = ["#0f2a4a", "#1f5f8b", "#2d6a4f", "#7a5c2e", "#5b3f7a", "#8a3b3b", "#2f4858", "#6b4f2a"];
+    return "<span class='avatar' style='background:" + cores[h % cores.length] + "'>" + esc(t) + "</span>";
+  }
   function cartaoPagamento(p, mostrarImovel) {
     var c = contrato(p.contratoId), im = imovel(c.imovelId), s = situacao(p), av = ultimoAviso(p.id);
     var acoes = "";
@@ -185,8 +197,8 @@
       acoes = "<div class='acoes'><button class='btn zap' data-aviso='" + p.id + "'>" + (s.cls === "atraso" ? "Cobrar" : "Avisar") + "</button>" +
         "<button class='btn pri' data-pagar='" + p.id + "'>Recebi</button></div>";
     } else acoes = "<div class='acoes'><button class='btn' data-recibo='" + p.id + "'>Recibo</button><button class='btn leve' data-desfazer='" + p.id + "' title='Desfazer'>↺</button></div>";
-    return "<div class='linha'><div class='info'><b>" + esc(c.inquilino) + "</b><span>" + (mostrarImovel !== false ? esc(im.nome) + " · " : "") + mesNome(p.ref) + " · " + reais(p.valor) +
-      (av && !p.pagoEm ? " · avisado " + br(av.data).slice(0, 5) : "") + "</span></div><span class='selo " + s.cls + "'>" + s.txt + "</span>" + acoes + "</div>";
+    return "<div class='linha'><div class='info com-foto'>" + avatar(c.inquilino) + "<div><b>" + esc(c.inquilino) + "</b><span>" + (mostrarImovel !== false ? esc(im.nome) + " · " : "") + mesNome(p.ref) + " · " + reais(p.valor) +
+      (av && !p.pagoEm ? " · avisado " + br(av.data).slice(0, 5) : "") + "</span></div></div><span class='selo " + s.cls + "'>" + s.txt + "</span>" + acoes + "</div>";
   }
 
   function telaInicio() {
@@ -205,19 +217,33 @@
     D.vistorias.forEach(function (v) { v.itens.forEach(function (it) { if (!it.resolvido) pend.push({ v: v, it: it }); }); });
     var saud = HOJE.getHours ? (new Date().getHours() < 12 ? "Bom dia" : new Date().getHours() < 18 ? "Boa tarde" : "Boa noite") : "Olá";
 
-    var h = (D.exemplo ? "<div class='nota'>Estes são <b>dados de exemplo</b> para você conhecer o app. Quando quiser começar de verdade, vá em Ajustes › Começar do zero.</div>" : "") +
-      "<h1>" + saud + "!</h1><p class='sub'>Hoje é " + HOJE.toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long" }) + ".</p>" +
-      "<div class='numeros'><div class='num'><small>A receber no mês</small><b>" + reais(previsto) + "</b></div><div class='num v'><small>Já recebido</small><b>" + reais(recebido) + "</b></div>" +
-      "<div class='num r'><small>Em atraso (" + atras.length + ")</small><b>" + reais(emAtraso) + "</b></div><div class='num'><small>Imóveis alugados</small><b>" + ocupados + " de " + D.imoveis.length + "</b></div></div>";
+    var ic = {
+      cal: "<svg viewBox='0 0 24 24'><rect x='3' y='5' width='18' height='16' rx='2'/><path d='M3 10h18M8 3v4M16 3v4'/></svg>",
+      ok: "<svg viewBox='0 0 24 24'><circle cx='12' cy='12' r='9'/><path d='m8 12 3 3 5-6'/></svg>",
+      al: "<svg viewBox='0 0 24 24'><path d='M12 3 2 20h20z'/><path d='M12 10v4M12 17.5v.5'/></svg>",
+      casa: "<svg viewBox='0 0 24 24'><path d='M4 21V9l8-5 8 5v12'/><path d='M9 21v-6h6v6'/></svg>" };
+    var pct = previsto ? Math.round(recebido / previsto * 100) : 0, nIm = D.imoveis.length, oc = nIm ? Math.round(ocupados / nIm * 100) : 0;
+    function kpi(cls, i, rot, val, sub) { return "<div class='kpi " + cls + "'><div class='ic'>" + i + "</div><small>" + rot + "</small><b>" + val + "</b><span>" + sub + "</span></div>"; }
+    var h = (D.exemplo ? "<div class='nota'>Estes são <b>dados de exemplo</b> para você conhecer o sistema. Para começar de verdade: Ajustes › Começar do zero.</div>" : "") +
+      "<div class='boas'><div><small>" + HOJE.toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long" }) + "</small><h1>" + saud + (D.ajustes.locadorNome && D.ajustes.locadorNome !== "Proprietário de exemplo" ? ", " + esc(D.ajustes.locadorNome.split(" ")[0]) : "") + "!</h1><p>Resumo dos seus " + nIm + " imóveis hoje.</p></div>" +
+      "<div class='boas-acoes'><button class='btn' data-novoimovel>+ Cadastrar imóvel</button><button class='btn ouro' data-novocontratogeral>+ Novo contrato de aluguel</button></div></div>" +
+      "<div class='kpis'>" + kpi("destaque", ic.cal, "A receber no mês", reais(previsto), doMes.length + " aluguéis em " + mesNome(ref)) + kpi("v", ic.ok, "Já recebido", reais(recebido), pct + "% do mês") +
+      kpi("r", ic.al, "Em atraso", reais(emAtraso), atras.length ? atras.length + (atras.length > 1 ? " aluguéis vencidos" : " aluguel vencido") : "ninguém atrasado") + kpi("o", ic.casa, "Ocupação", oc + "%", ocupados + " alugados · " + (nIm - ocupados) + " vagos") + "</div>";
 
-    h += "<h2>Precisa da sua atenção</h2>";
-    h += lista.length ? "<div class='lista'>" + lista.map(function (p) { return cartaoPagamento(p); }).join("") + "</div>" : "<div class='vazio'>Nenhum aluguel vencendo nos próximos " + D.ajustes.diasAntes + " dias. Tudo em dia. ✔</div>";
-    var outros = [];
-    if (renov.length) outros.push(["Contratos para renovar", renov.length, "vence"]);
-    if (semAss.filter(function (c) { return renov.indexOf(c) < 0; }).length) outros.push(["Contratos sem assinatura", semAss.filter(function (c) { return renov.indexOf(c) < 0; }).length, "vence"]);
-    if (chamados.length) outros.push(["Solicitações dos inquilinos", chamados.length, "azul", "#solicitacoes"]);
-    if (pend.length) outros.push(["Manutenções pendentes", pend.length, "vence"]);
-    if (outros.length) h += "<h2>Outras pendências</h2><div class='lista'>" + outros.map(function (o) { return "<a class='linha' href='" + (o[3] || "#pendencias") + "'><div class='info'><b>" + o[0] + "</b></div><span class='selo " + o[2] + "'>" + o[1] + "</span><span class='seta'>›</span></a>"; }).join("") + "</div>";
+    h += "<div class='painel'><section>";
+    h += "<div class='bloco'><div class='bloco-topo'><h3>Precisa da sua atenção</h3>" + (lista.length ? "<span class='contador'>" + lista.length + "</span>" : "") + "<a href='#alugueis'>Ver aluguéis ›</a></div>" +
+      (lista.length ? "<div class='lista'>" + lista.map(function (p) { return cartaoPagamento(p); }).join("") + "</div>" : "<div class='tudo-ok'>✔ Nenhum aluguel vencendo nos próximos " + D.ajustes.diasAntes + " dias.</div>") + "</div>";
+    h += "</section><aside>";
+    h += "<div class='bloco'><div class='bloco-topo'><h3>Recebimento de " + mesNome(ref) + "</h3></div><div class='mes-num'><b>" + pct + "%</b><span>já entrou</span></div><div class='progresso'><i style='width:" + Math.min(100, pct) + "%'></i></div>" +
+      "<div class='mes-linhas'><div><small>Recebido</small><b>" + reais(recebido) + "</b></div><div><small>Falta receber</small><b>" + reais(Math.max(0, previsto - recebido)) + "</b></div></div></div>";
+    var r = 15.9155, dash = oc;
+    h += "<div class='bloco'><div class='bloco-topo'><h3>Ocupação</h3><a href='#imoveis'>Imóveis ›</a></div><div class='ocup'><svg viewBox='0 0 36 36'><circle cx='18' cy='18' r='" + r + "' fill='none' stroke='#eceff4' stroke-width='4'/><circle cx='18' cy='18' r='" + r + "' fill='none' stroke='url(#gOc)' stroke-width='4' stroke-linecap='round' stroke-dasharray='" + dash + " " + (100 - dash) + "' transform='rotate(-90 18 18)'/><defs><linearGradient id='gOc'><stop offset='0' stop-color='#c9a45c'/><stop offset='1' stop-color='#0f2a4a'/></linearGradient></defs><text x='18' y='20.5' text-anchor='middle' font-size='7.5' font-weight='700' fill='#0f2a4a' style='stroke:none'>" + oc + "%</text></svg>" +
+      "<ul><li><i style='background:#0f2a4a'></i>" + ocupados + " alugados</li><li><i style='background:#eceff4'></i>" + (nIm - ocupados) + " vagos</li><li><i style='background:#c9a45c'></i>" + reais(previsto) + "/mês</li></ul></div></div>";
+    var semA = semAss.filter(function (c) { return renov.indexOf(c) < 0; }).length;
+    var nAl = alertasDoDia().filter(function (x) { return !x.enviado; }).length;
+    var itens = [["#alertas", "Alertas de WhatsApp para enviar hoje", nAl, "r"], ["#solicitacoes", "Solicitações dos inquilinos", chamados.length, "r"], ["#pendencias", "Contratos para renovar", renov.length, "a"], ["#pendencias", "Contratos sem assinatura", semA, "a"], ["#pendencias", "Manutenções pendentes", pend.length, "a"]].filter(function (x) { return x[2]; });
+    h += "<div class='bloco'><div class='bloco-topo'><h3>Pendências</h3></div>" + (itens.length ? itens.map(function (x) { return "<a class='pend-lin' href='" + x[0] + "'>" + x[1] + "<b class='" + x[3] + "'>" + x[2] + "</b></a>"; }).join("") : "<div class='tudo-ok'>✔ Nada pendente.</div>") + "</div>";
+    h += "</aside></div>";
     return h;
   }
 
@@ -515,7 +541,7 @@
         var c = contratosDa(p.id).filter(function (x) { return x.ativo; })[0];
         var atr = c && D.pagamentos.some(function (q) { return q.contratoId === c.id && !q.pagoEm && data(q.venc) < HOJE; });
         var selo = !c ? "<span class='selo futuro'>Sem contrato</span>" : atr ? "<span class='selo atraso'>Em atraso</span>" : "<span class='selo pago'>Em dia</span>";
-        return "<a class='linha' href='#ficha/" + p.id + "'><div class='info'><b>" + esc(p.nome) + "</b><span>" + (c ? esc(imovel(c.imovelId).nome) + " · " + reais(c.valor) : (p.telefone ? esc(p.telefone) : "Ficha sem contrato")) + "</span></div>" + selo + "<span class='seta'>›</span></a>";
+        return "<a class='linha' href='#ficha/" + p.id + "'><div class='info com-foto'>" + avatar(p.nome) + "<div><b>" + esc(p.nome) + "</b><span>" + (c ? esc(imovel(c.imovelId).nome) + " · " + reais(c.valor) : (p.telefone ? esc(p.telefone) : "Ficha sem contrato")) + "</span></div></div>" + selo + "<span class='seta'>›</span></a>";
       }).join("") + "</div>" : "<div class='vazio'>Nenhum inquilino cadastrado.</div>");
   }
   function telaFicha(pid) {
@@ -564,45 +590,274 @@
 
   // ---------- contrato completo ----------
   function meses(a, b) { var x = data(a), y = data(b); return (y.getFullYear() - x.getFullYear()) * 12 + y.getMonth() - x.getMonth() + (y.getDate() >= x.getDate() ? 0 : -1) + (y.getDate() + 1 >= x.getDate() ? 0 : 0); }
+  // ---------- contrato timbrado (Lei 8.245/1991) ----------
   function textoContrato(c) {
-    var im = imovel(c.imovelId), p = pessoa(c.pessoaId) || {}, lo = locador(), f = p.fiador || {}, n = Math.max(1, Math.round(dif(data(c.fim), data(c.inicio)) / 30.4));
-    var k = 0; function cl(t, x) { k++; return "<h3>Cláusula " + k + "ª · " + t + "</h3><p>" + x + "</p>"; }
-    var qual = esc(p.nacionalidade || "brasileiro(a)") + (p.estadoCivil ? ", " + esc(p.estadoCivil) : "") + (p.profissao ? ", " + esc(p.profissao.toLowerCase()) : "") + (p.rg ? ", RG " + esc(p.rg) : "") + ", CPF " + (esc(p.cpf) || "________________");
-    var gar = c.garantia === "Fiador" ? "Como garantia, assina este contrato como FIADOR(A) e principal pagador(a), com renúncia ao benefício de ordem (arts. 827 e 835 do Código Civil), <b>" + (esc(f.nome) || "________________") + "</b>, CPF " + (esc(f.cpf) || "________________") + ", residente em " + (esc(f.endereco) || "________________") + ", responsável solidariamente por todas as obrigações deste contrato até a entrega efetiva das chaves."
-      : c.garantia === "Caução" ? "Como garantia, o LOCATÁRIO entrega ao LOCADOR caução em dinheiro de <b>" + reais(c.caucao) + "</b> (" + extenso(c.caucao) + "), limitada a três aluguéis (art. 38, § 2º, da Lei 8.245/91), que será devolvida ao fim da locação, descontados eventuais débitos e reparos."
-      : c.garantia === "Seguro fiança" ? "Como garantia, o LOCATÁRIO contrata seguro fiança locatícia, mantendo-o válido durante toda a locação."
-      : "As partes dispensam garantia locatícia, ficando facultado ao LOCADOR exigir o pagamento antecipado do aluguel apenas nas hipóteses do art. 42 da Lei 8.245/91.";
-    return "<div class='contrato-doc'><div class='rc-topo'>" + marcaHtml(46) + "<div class='rc-marca'><b>" + esc(D.ajustes.negocio) + "</b><small>Contrato de locação " + (c.finalidade === "Comercial" ? "não residencial" : "residencial") + "</small></div></div>" +
-      "<h2 class='ct-tit'>CONTRATO DE LOCAÇÃO DE IMÓVEL " + (c.finalidade === "Comercial" ? "NÃO RESIDENCIAL" : "RESIDENCIAL") + "</h2>" +
-      "<p><b>LOCADOR:</b> " + esc(lo.nome) + (lo.doc ? ", CPF/CNPJ " + esc(lo.doc) : "") + (lo.end ? ", com endereço em " + esc(lo.end) : "") + ".</p>" +
-      "<p><b>LOCATÁRIO:</b> " + esc(c.inquilino) + ", " + qual + (p.telefone ? ", telefone " + esc(p.telefone) : "") + (p.email ? ", e-mail " + esc(p.email) : "") + ".</p>" +
-      "<p>As partes acima celebram o presente contrato de locação, regido pela Lei nº 8.245/1991 (Lei do Inquilinato), nas cláusulas a seguir:</p>" +
-      cl("Do imóvel", "O LOCADOR dá em locação ao LOCATÁRIO o imóvel situado em <b>" + esc(im.nome) + "</b>" + (im.bairro ? ", bairro " + esc(im.bairro) : "") + ", " + esc(D.ajustes.cidade) + ", destinado exclusivamente a fins " + (c.finalidade === "Comercial" ? "comerciais" : "residenciais") + ", sendo vedada a mudança de destinação, a sublocação, a cessão ou o empréstimo, total ou parcial, sem autorização escrita do LOCADOR.") +
-      cl("Do prazo", "A locação terá prazo de <b>" + n + " meses</b>, com início em <b>" + br(c.inicio) + "</b> e término em <b>" + br(c.fim) + "</b>, data em que o LOCATÁRIO deverá restituir o imóvel livre e desocupado, salvo renovação assinada pelas partes.") +
-      cl("Do aluguel e do pagamento", "O aluguel mensal é de <b>" + reais(c.valor) + "</b> (" + extenso(c.valor) + "), com vencimento todo <b>dia " + c.diaVenc + "</b> de cada mês, pago por PIX" + (D.ajustes.pix && D.ajustes.pix.indexOf("exemplo") < 0 ? " (chave " + esc(D.ajustes.pix) + ")" : "") + " ou outro meio indicado pelo LOCADOR, que emitirá recibo de cada pagamento.") +
-      cl("Do atraso", "O pagamento após o vencimento sujeita o LOCATÁRIO a multa de <b>" + (c.multa || 0) + "%</b> sobre o valor devido, juros de mora de 1% ao mês, calculados dia a dia, e correção monetária, sem prejuízo da ação de despejo por falta de pagamento (art. 9º, III, da Lei 8.245/91).") +
-      cl("Do reajuste", "O aluguel será reajustado a cada 12 meses pela variação acumulada do <b>" + esc(c.indice) + "</b> ou, na sua falta, por outro índice oficial que o substitua.") +
-      cl("Dos encargos", "Correm por conta do LOCATÁRIO as despesas de consumo de água, energia elétrica, gás, telefone e internet, bem como o IPTU e as taxas incidentes sobre o imóvel durante a locação, salvo combinação em contrário escrita neste contrato.") +
-      cl("Da vistoria e conservação", "O LOCATÁRIO declara receber o imóvel no estado descrito no laudo de vistoria de entrada, registrado com fotos no sistema " + esc(D.ajustes.negocio) + ", que integra este contrato, obrigando-se a conservá-lo e a restituí-lo no mesmo estado, ressalvado o desgaste natural do uso. Reparos de danos causados pelo LOCATÁRIO, seus dependentes ou visitantes correm por sua conta. Benfeitorias dependem de autorização escrita e, salvo as necessárias, não serão indenizadas.") +
-      cl("Da garantia", gar) +
-      cl("Da devolução antecipada", "Se o LOCATÁRIO devolver o imóvel antes do fim do prazo, pagará multa equivalente a <b>três aluguéis</b>, proporcional ao tempo que faltar para o término (art. 4º da Lei 8.245/91), dispensada se a devolução decorrer de transferência de emprego, nos termos da lei, mediante aviso de 30 dias.") +
-      cl("Das vistorias e visitas", "O LOCADOR poderá vistoriar o imóvel mediante combinação prévia de dia e hora, e, nos 30 dias que antecedem o fim da locação, mostrá-lo a interessados.") +
-      (c.extras ? cl("Condições especiais", esc(c.extras).replace(/\n/g, "<br>")) : "") +
-      cl("Das comunicações e da assinatura eletrônica", "As partes aceitam como válidas as comunicações por WhatsApp e e-mail informados neste contrato e reconhecem a assinatura eletrônica deste instrumento, com registro de data, hora e dispositivo, como prova de autoria e concordância (art. 10, § 2º, da MP 2.200-2/2001).") +
-      cl("Do foro", "Fica eleito o foro da comarca de " + esc(D.ajustes.cidade.replace(/-..$/, "")) + " para dirimir as questões deste contrato.") +
-      "<p class='rc-local'>" + esc(D.ajustes.cidade) + ", " + data(c.inicio).toLocaleDateString("pt-BR", { day: "numeric", month: "long", year: "numeric" }) + ".</p>" +
-      "<div class='ct-ass'><div><span>" + (c.assinatura === "assinado" && c.assinaturaImg ? "" : "") + "</span>" + esc(lo.nome) + "<small>LOCADOR</small></div>" +
-      "<div>" + (c.assinatura === "assinado" && c.assinaturaImg ? "<img src='" + c.assinaturaImg + "' alt='assinatura'>" : "") + esc(c.inquilino) + "<small>LOCATÁRIO" + (c.assinatura === "assinado" ? " · assinado eletronicamente em " + br(c.assinadoEm) : "") + "</small></div>" +
-      (c.garantia === "Fiador" ? "<div>" + (esc(f.nome) || "&nbsp;") + "<small>FIADOR(A)</small></div>" : "") +
-      "<div>&nbsp;<small>TESTEMUNHA 1 · CPF</small></div><div>&nbsp;<small>TESTEMUNHA 2 · CPF</small></div></div>" +
-      (c.assinaturaRegistro ? "<p class='rc-mini'>Registro da assinatura eletrônica: " + esc(c.assinaturaRegistro) + "</p>" : "") + "</div>";
+    var im = imovel(c.imovelId), p = pessoa(c.pessoaId) || {}, lo = locador(), f = p.fiador || {}, a = D.ajustes;
+    var n = c.prazoMeses || Math.max(1, Math.round(dif(data(c.fim), data(c.inicio)) / 30.4));
+    var com = c.finalidade === "Comercial", k = 0;
+    function cl(t, x) { k++; return "<h3>CLÁUSULA " + k + "ª · " + t + "</h3>" + x; }
+    function par(x) { return "<p>" + x + "</p>"; }
+    function v(x, larg) { return x ? esc(x) : "<span class='lacuna'>" + (larg || "________________") + "</span>"; }
+    function qualif(x) { return (x.nacionalidade ? esc(x.nacionalidade) : "brasileiro(a)") + ", " + v(x.estadoCivil, "estado civil") + ", " + v(x.profissao ? x.profissao.toLowerCase() : "", "profissão") + ", portador(a) do RG nº " + v(x.rg, "________") + " e inscrito(a) no CPF sob o nº " + v(x.cpf) + (x.endereco || x.enderecoAnterior ? ", residente e domiciliado(a) em " + esc(x.endereco || x.enderecoAnterior) : ""); }
+    var cidade = esc(a.cidade || "Coromandel-MG"), comarca = esc((a.cidade || "Coromandel-MG").replace(/-..$/, ""));
+    var iptu = c.iptuPor === "Locador" ? "O IPTU e as taxas que incidam sobre o imóvel serão pagos pelo LOCADOR (art. 22, VIII)." : "Por disposição expressa deste contrato (art. 22, VIII, da Lei 8.245/91), o IPTU e as taxas que incidam sobre o imóvel durante a locação serão pagos pelo LOCATÁRIO, que entregará os comprovantes ao LOCADOR quando solicitado.";
+    var garantia;
+    if (c.garantia === "Fiador") garantia = par("Em garantia de todas as obrigações deste contrato, assina como FIADOR(A) e principal pagador(a), solidariamente responsável com o LOCATÁRIO, <b>" + v(f.nome) + "</b>, " + qualif(f) + ", que renuncia expressamente ao benefício de ordem (arts. 827 e 828, I, do Código Civil).") +
+      par("A fiança vigora até a efetiva devolução das chaves, inclusive em caso de prorrogação da locação por prazo indeterminado (art. 39 da Lei 8.245/91)." + (/casad/i.test(f.estadoCivil || "") ? " O cônjuge do(a) fiador(a), <b>" + v(f.conjugeNome) + "</b>, CPF " + v(f.conjugeCpf) + ", assina este contrato dando a outorga exigida pelo art. 1.647, III, do Código Civil." : "")) +
+      par("Ocorrendo qualquer das hipóteses do art. 40 da Lei 8.245/91 (morte, ausência, insolvência ou exoneração do fiador, entre outras), o LOCATÁRIO apresentará nova garantia em até 30 dias após ser notificado, sob pena de rescisão do contrato.");
+    else if (c.garantia === "Caução") garantia = par("Em garantia, o LOCATÁRIO entrega ao LOCADOR caução em dinheiro de <b>" + reais(c.caucao) + "</b> (" + extenso(c.caucao) + "), que não excede três meses de aluguel e será depositada em caderneta de poupança, revertendo ao LOCATÁRIO os rendimentos (art. 38, § 2º, da Lei 8.245/91). Ao fim da locação, será devolvida com os rendimentos, descontados os débitos e reparos de responsabilidade do LOCATÁRIO.");
+    else if (c.garantia === "Seguro fiança") garantia = par("Em garantia, o LOCATÁRIO contrata seguro de fiança locatícia" + (c.seguradora ? " com a seguradora <b>" + esc(c.seguradora) + "</b>" + (c.apolice ? ", apólice nº " + esc(c.apolice) : "") : "") + ", que abrangerá a totalidade das obrigações deste contrato (art. 41 da Lei 8.245/91), mantendo-o válido e renovando-o durante toda a locação.");
+    else garantia = par("As partes ajustam a locação sem garantia. Nesse caso, o LOCADOR poderá exigir o pagamento do aluguel até o sexto dia útil do mês vencido (art. 42 da Lei 8.245/91), e a falta de pagamento autoriza o despejo com pedido de desocupação liminar (art. 59, § 1º, IX).");
+    var prazo = com
+      ? par("A locação vigorará por <b>" + n + " meses</b>, de <b>" + br(c.inicio) + "</b> a <b>" + br(c.fim) + "</b>. Findo o prazo, se o LOCATÁRIO continuar no imóvel por mais de 30 dias sem oposição do LOCADOR, a locação prorroga-se por prazo indeterminado, nas mesmas condições (art. 56, parágrafo único). A ação renovatória observará os requisitos do art. 51.")
+      : par("A locação vigorará por <b>" + n + " meses</b>, de <b>" + br(c.inicio) + "</b> a <b>" + br(c.fim) + "</b>, devendo o LOCATÁRIO restituir o imóvel livre e desocupado ao fim do prazo.") +
+        par(n >= 30 ? "Por ser o prazo igual ou superior a 30 meses, a locação termina no fim do prazo, independentemente de notificação; se o LOCATÁRIO permanecer no imóvel por mais de 30 dias sem oposição, presume-se prorrogada por prazo indeterminado, podendo o LOCADOR denunciá-la com 30 dias de aviso (art. 46, §§ 1º e 2º)."
+          : "Por ser o prazo inferior a 30 meses, findo o prazo a locação prorroga-se automaticamente por prazo indeterminado, e a retomada do imóvel pelo LOCADOR somente poderá ocorrer nas hipóteses do art. 47 da Lei 8.245/91.");
+    var testem = (c.testemunhas || []).concat([{}, {}]).slice(0, 2);
+    var h = "<div class='contrato-doc timbrado'>" +
+      "<div class='timbre-topo'>" + marcaHtml(50) + "<div class='rc-marca'><b>" + esc(a.negocio) + "</b><small>" + esc(lo.nome) + (lo.doc ? " · " + esc(lo.doc) : "") + "</small></div><div class='timbre-dir'>Contrato nº " + esc(c.numero || c.id.toUpperCase()) + "<br>" + cidade + "</div></div>" +
+      "<h2 class='ct-tit'>CONTRATO DE LOCAÇÃO " + (com ? "NÃO RESIDENCIAL" : "RESIDENCIAL") + "</h2>" +
+      "<div class='quadro'><table><tr><td>Imóvel</td><td>" + esc(im.nome) + (im.bairro ? ", bairro " + esc(im.bairro) : "") + ", " + cidade + (im.matricula ? " · inscrição/matrícula " + esc(im.matricula) : "") + "</td></tr><tr><td>Aluguel</td><td><b>" + reais(c.valor) + "</b> por mês · vencimento todo dia " + c.diaVenc + "</td></tr><tr><td>Prazo</td><td>" + n + " meses · " + br(c.inicio) + " a " + br(c.fim) + "</td></tr><tr><td>Garantia</td><td>" + esc(c.garantia) + "</td></tr><tr><td>Reajuste</td><td>anual · " + esc(c.indice) + "</td></tr></table></div>" +
+      "<p><b>LOCADOR(A):</b> " + esc(lo.nome) + (lo.doc ? ", inscrito(a) no CPF/CNPJ sob o nº " + esc(lo.doc) : "") + (lo.end ? ", com endereço em " + esc(lo.end) : "") + ".</p>" +
+      "<p><b>LOCATÁRIO(A):</b> <b>" + esc(c.inquilino) + "</b>, " + qualif(p) + (p.telefone ? ", telefone " + esc(p.telefone) : "") + (p.email ? ", e-mail " + esc(p.email) : "") + ".</p>" +
+      "<p>As partes têm entre si justo e contratado o presente contrato de locação, que se regerá pela Lei nº 8.245/1991 (Lei do Inquilinato), pelo Código Civil e pelas cláusulas seguintes.</p>" +
+      cl("DO OBJETO E DA DESTINAÇÃO", par("O LOCADOR dá em locação ao LOCATÁRIO o imóvel descrito no quadro acima" + (im.quartos ? ", com " + esc(im.quartos) + " quarto(s)" : "") + (im.area ? " e " + esc(im.area) + " m²" : "") + ", destinado exclusivamente a fins <b>" + (com ? "não residenciais (" + v(c.atividade, "atividade") + ")" : "residenciais") + "</b>.") + par("São vedadas a mudança de destinação, a sublocação, a cessão e o empréstimo do imóvel, total ou parcialmente, sem o consentimento prévio e escrito do LOCADOR (art. 13 da Lei 8.245/91).")) +
+      cl("DO PRAZO", prazo) +
+      cl("DO ALUGUEL E DO PAGAMENTO", par("O aluguel mensal é de <b>" + reais(c.valor) + "</b> (" + extenso(c.valor) + "), a ser pago até o dia <b>" + c.diaVenc + "</b> de cada mês, " + (c.formaPagamento ? esc(c.formaPagamento) : "por PIX") + (a.pix && a.pix.indexOf("exemplo") < 0 ? " (chave " + esc(a.pix) + ")" : "") + " ou outro meio indicado por escrito pelo LOCADOR.") + par("O LOCADOR fornecerá recibo discriminado de cada pagamento (art. 22, VI). O recebimento de valores fora do prazo é mera tolerância e não altera as condições deste contrato.")) +
+      cl("DA MORA", par("O atraso no pagamento sujeitará o LOCATÁRIO a multa de <b>" + (c.multa || 0) + "%</b> sobre o valor em atraso, juros de mora de 1% ao mês, calculados dia a dia, e correção monetária pelo índice deste contrato. Havendo cobrança judicial, serão devidos também custas e honorários advocatícios.") + par("A falta de pagamento do aluguel e dos encargos autoriza a rescisão do contrato e a ação de despejo (art. 9º, III, e art. 62 da Lei 8.245/91).")) +
+      cl("DO REAJUSTE", par("O aluguel será reajustado a cada 12 meses, a contar do início da locação, pela variação acumulada do <b>" + esc(c.indice) + "</b> ou, na sua extinção, pelo índice oficial que o substituir (Lei nº 10.192/2001). As partes podem, de comum acordo, fixar novo valor (art. 18 da Lei 8.245/91).")) +
+      cl("DOS ENCARGOS", par(iptu) + par("Correm por conta do LOCATÁRIO as despesas de consumo de água, esgoto, energia elétrica, gás, telefone e internet" + (c.condominio ? ", bem como as despesas ordinárias de condomínio (art. 23, XII), cabendo ao LOCADOR as extraordinárias (art. 22, X)" : "") + ", devendo mantê-las em dia e apresentar os comprovantes ao fim da locação.")) +
+      cl("DAS OBRIGAÇÕES DO LOCADOR", par("Cabe ao LOCADOR, nos termos do art. 22 da Lei 8.245/91: entregar o imóvel em estado de servir ao uso a que se destina; garantir o uso pacífico do imóvel; manter sua forma e destino; responder pelos vícios ou defeitos anteriores à locação; e fornecer recibo discriminado dos valores pagos.")) +
+      cl("DAS OBRIGAÇÕES DO LOCATÁRIO", par("Cabe ao LOCATÁRIO, nos termos do art. 23 da Lei 8.245/91: pagar pontualmente o aluguel e os encargos; usar o imóvel conforme o contratado e tratá-lo com o mesmo cuidado como se fosse seu; restituí-lo no estado em que o recebeu, salvo as deteriorações do uso normal; levar imediatamente ao conhecimento do LOCADOR os danos e defeitos cuja reparação a este incumba; reparar os danos causados por si, seus dependentes ou visitantes; não modificar a forma interna ou externa do imóvel sem consentimento escrito; entregar ao LOCADOR os documentos de cobrança de tributos e encargos que receber; permitir a vistoria do imóvel mediante combinação prévia de dia e hora; e cumprir o regulamento do condomínio, se houver.")) +
+      cl("DA VISTORIA E DAS BENFEITORIAS", par("O LOCATÁRIO declara receber o imóvel no estado descrito no <b>laudo de vistoria de entrada</b>, com fotos, que passa a integrar este contrato, e obriga-se a devolvê-lo no mesmo estado, ressalvado o desgaste natural, ocasião em que será feita a vistoria de saída.") +
+        par("As benfeitorias necessárias, ainda que não autorizadas, serão indenizadas; as úteis, somente se autorizadas por escrito; as voluptuárias não serão indenizadas, podendo ser retiradas ao fim da locação, desde que sem dano ao imóvel (arts. 35 e 36 da Lei 8.245/91).")) +
+      cl("DA GARANTIA", garantia + par("Fica vedada mais de uma modalidade de garantia neste contrato (art. 37, parágrafo único).")) +
+      cl("DA DEVOLUÇÃO ANTECIPADA", par("Durante o prazo do contrato, o LOCADOR não poderá reaver o imóvel (art. 4º). O LOCATÁRIO poderá devolvê-lo antes do fim do prazo pagando multa equivalente a <b>três aluguéis</b>, reduzida proporcionalmente ao tempo de contrato já cumprido (art. 4º da Lei 8.245/91 e art. 413 do Código Civil).") + par("A multa não será devida se a devolução decorrer de transferência do LOCATÁRIO, pelo empregador, para prestar serviços em localidade diversa, desde que notifique o LOCADOR por escrito com pelo menos 30 dias de antecedência (art. 4º, parágrafo único).")) +
+      cl("DO DIREITO DE PREFERÊNCIA", par("Em caso de venda, promessa de venda, cessão ou dação em pagamento do imóvel, o LOCATÁRIO terá preferência para adquiri-lo em igualdade de condições com terceiros, devendo o LOCADOR dar-lhe ciência inequívoca do negócio, e o LOCATÁRIO manifestar-se em 30 dias (arts. 27 e 28 da Lei 8.245/91).")) +
+      cl("DA RESCISÃO E DA ENTREGA DAS CHAVES", par("O contrato poderá ser rescindido por mútuo acordo, por infração legal ou contratual, por falta de pagamento do aluguel e encargos ou para reparações urgentes determinadas pelo Poder Público (art. 9º da Lei 8.245/91).") + par("A devolução do imóvel somente se considerará feita com a entrega das chaves mediante recibo, após a vistoria de saída e a quitação dos aluguéis, encargos e eventuais reparos.")) +
+      cl("DOS DADOS PESSOAIS", par("As partes autorizam o tratamento dos seus dados pessoais exclusivamente para a execução deste contrato, cobrança, emissão de recibos e cumprimento de obrigações legais, nos termos da Lei nº 13.709/2018 (LGPD), comprometendo-se o LOCADOR a guardá-los com segurança e a não compartilhá-los sem base legal.")) +
+      (c.extras ? cl("DAS CONDIÇÕES ESPECIAIS", par(esc(c.extras).replace(/\n/g, "<br>"))) : "") +
+      cl("DAS COMUNICAÇÕES E DA ASSINATURA ELETRÔNICA", par("As partes aceitam como válidas as notificações e comunicações feitas pelo WhatsApp e pelo e-mail informados neste contrato. Este contrato pode ser assinado eletronicamente, com registro de data, hora e dispositivo, valendo como prova de autoria e de concordância, nos termos do art. 10, § 2º, da MP nº 2.200-2/2001 e da Lei nº 14.063/2020.")) +
+      cl("DO FORO", par("Fica eleito o foro da comarca de " + comarca + " para dirimir as questões oriundas deste contrato, com renúncia a qualquer outro, por mais privilegiado que seja.")) +
+      "<p>E, por estarem justas e contratadas, as partes assinam o presente instrumento, em duas vias de igual teor, na presença de duas testemunhas.</p>" +
+      "<p class='rc-local'>" + cidade + ", " + data(c.inicio).toLocaleDateString("pt-BR", { day: "numeric", month: "long", year: "numeric" }) + ".</p>" +
+      "<div class='ct-ass'><div>" + esc(lo.nome) + "<small>LOCADOR(A)" + (lo.doc ? " · " + esc(lo.doc) : "") + "</small></div>" +
+      "<div>" + (c.assinatura === "assinado" && c.assinaturaImg ? "<img src='" + c.assinaturaImg + "' alt='assinatura'>" : "") + esc(c.inquilino) + "<small>LOCATÁRIO(A)" + (p.cpf ? " · CPF " + esc(p.cpf) : "") + (c.assinatura === "assinado" ? " · assinado eletronicamente em " + br(c.assinadoEm) : "") + "</small></div>" +
+      (c.garantia === "Fiador" ? "<div>" + v(f.nome, "&nbsp;") + "<small>FIADOR(A)" + (f.cpf ? " · CPF " + esc(f.cpf) : "") + "</small></div>" + (/casad/i.test(f.estadoCivil || "") ? "<div>" + v(f.conjugeNome, "&nbsp;") + "<small>CÔNJUGE DO(A) FIADOR(A)</small></div>" : "") : "") +
+      testem.map(function (t, i) { return "<div>" + (t.nome ? esc(t.nome) : "&nbsp;") + "<small>TESTEMUNHA " + (i + 1) + (t.cpf ? " · CPF " + esc(t.cpf) : " · CPF") + "</small></div>"; }).join("") + "</div>" +
+      (c.assinaturaRegistro ? "<p class='rc-mini'>Registro da assinatura eletrônica do(a) locatário(a): " + esc(c.assinaturaRegistro) + "</p>" : "") +
+      "<div class='timbre-pe'>" + esc(a.negocio) + " · " + esc(lo.nome) + (lo.doc ? " · " + esc(lo.doc) : "") + (lo.end ? " · " + esc(lo.end) : "") + "</div></div>";
+    return h;
   }
+
+  // ---------- novo contrato: os campos básicos numa tela só ----------
+  function telaNovoContrato(iidPre) {
+    var vagos = D.imoveis.filter(function (im) { return !contratoDo(im.id); });
+    var pess = D.pessoas.filter(function (p) { return !contratosDa(p.id).some(function (x) { return x.ativo; }); });
+    function cp(idc, rot, extra, val) { return "<div><label for='" + idc + "'>" + rot + "</label><input id='" + idc + "' " + (extra || "") + " value='" + esc(val || "") + "'></div>"; }
+    function sel(idc, rot, ops, val) { return "<div><label for='" + idc + "'>" + rot + "</label><select id='" + idc + "'>" + ops.map(function (o) { var v = typeof o === "string" ? [o, o] : o; return "<option value='" + esc(v[0]) + "'" + (v[0] === val ? " selected" : "") + ">" + esc(v[1]) + "</option>"; }).join("") + "</select></div>"; }
+    if (!vagos.length) return "<button class='voltar' onclick='history.back()'>‹ Voltar</button><h1>Novo contrato de aluguel</h1><div class='vazio'>Todos os imóveis estão alugados.<div class='botoes' style='justify-content:center'><button class='btn pri' data-novoimovel>+ Cadastrar imóvel</button></div></div>";
+    var hoje = iso(HOJE);
+    return "<button class='voltar' onclick='history.back()'>‹ Voltar</button><div class='boas'><div><small>Contrato de aluguel</small><h1>Novo contrato</h1><p>Preencha os campos básicos. O sistema gera o contrato timbrado, completo, pela Lei do Inquilinato.</p></div></div>" +
+      "<div class='form-contrato'>" +
+      "<div class='bloco'><div class='bloco-topo'><h3><span class='passo'>1</span> Imóvel</h3></div><div class='grade'>" + sel("nIm", "Imóvel que vai alugar", vagos.map(function (im) { return [im.id, im.nome]; }), iidPre) + sel("nFin", "Finalidade", ["Residencial", "Comercial"], "Residencial") + cp("nAtiv", "Atividade (se comercial)", "placeholder='Ex.: loja de roupas'") + "</div></div>" +
+      "<div class='bloco'><div class='bloco-topo'><h3><span class='passo'>2</span> Locatário (inquilino)</h3></div><div class='grade'>" + sel("nPes", "Inquilino", [["", "+ Pessoa nova"]].concat(pess.map(function (p) { return [p.id, p.nome]; })), "") + cp("nNome", "Nome completo *") + cp("nCpf", "CPF *", "inputmode='numeric' placeholder='000.000.000-00'") + cp("nRg", "RG") +
+        sel("nCivil", "Estado civil", ["solteiro(a)", "casado(a)", "união estável", "divorciado(a)", "viúvo(a)"], "solteiro(a)") + cp("nNac", "Nacionalidade", "", "brasileiro(a)") + cp("nProf", "Profissão") + cp("nRenda", "Renda mensal (R$)", "inputmode='decimal'") + cp("nTel", "WhatsApp *", "inputmode='tel'") + cp("nEmail", "E-mail", "type='email'") + "<div class='inteira'>" + cp("nEnd", "Endereço atual") + "</div></div></div>" +
+      "<div class='bloco'><div class='bloco-topo'><h3><span class='passo'>3</span> Valores e prazo</h3></div><div class='grade'>" + cp("nValor", "Aluguel (R$) *", "inputmode='decimal'") + cp("nDia", "Vence todo dia *", "type='number' min='1' max='31'", "10") + cp("nIni", "Início *", "type='date'", hoje) + sel("nPrazo", "Prazo", [["12", "12 meses"], ["24", "24 meses"], ["30", "30 meses"], ["36", "36 meses"], ["60", "60 meses"]], "30") +
+        sel("nInd", "Reajuste anual", ["IGP-M", "IPCA", "INPC"], "IPCA") + cp("nMulta", "Multa por atraso (%)", "inputmode='decimal'", "10") + sel("nIptu", "IPTU pago por", ["Locatário", "Locador"], "Locatário") + sel("nCond", "Tem condomínio?", [["", "Não"], ["1", "Sim"]], "") + cp("nForma", "Forma de pagamento", "", "por PIX") + "</div>" +
+        "<p class='dica-campo'>Prazo de 30 meses ou mais deixa o dono retomar o imóvel no fim do contrato sem precisar de motivo (art. 46 da Lei 8.245/91).</p></div>" +
+      "<div class='bloco'><div class='bloco-topo'><h3><span class='passo'>4</span> Garantia</h3></div><div class='grade'>" + sel("nGar", "Tipo de garantia (só uma, pela lei)", ["Fiador", "Caução", "Seguro fiança", "Sem garantia"], "Fiador") + "</div>" +
+        "<div class='grade' id='gFiador'>" + cp("nFNome", "Nome do fiador") + cp("nFCpf", "CPF do fiador", "inputmode='numeric'") + cp("nFRg", "RG do fiador") + sel("nFCivil", "Estado civil do fiador", ["solteiro(a)", "casado(a)", "união estável", "divorciado(a)", "viúvo(a)"], "casado(a)") + cp("nFProf", "Profissão do fiador") + cp("nFTel", "Telefone do fiador", "inputmode='tel'") + "<div class='inteira'>" + cp("nFEnd", "Endereço do fiador") + "</div>" + cp("nFCNome", "Cônjuge do fiador (se casado)") + cp("nFCCpf", "CPF do cônjuge", "inputmode='numeric'") + "</div>" +
+        "<div class='grade' id='gCaucao' hidden>" + cp("nCau", "Valor da caução (até 3 aluguéis)", "inputmode='decimal'") + "</div>" +
+        "<div class='grade' id='gSeguro' hidden>" + cp("nSeg", "Seguradora") + cp("nApo", "Nº da apólice") + "</div></div>" +
+      "<div class='bloco'><div class='bloco-topo'><h3><span class='passo'>5</span> Condições especiais e testemunhas</h3></div><label for='nExt'>Condições especiais (opcional)</label><textarea id='nExt' placeholder='Ex.: permitido um animal de pequeno porte; o imóvel é entregue com armários na cozinha'></textarea>" +
+        "<div class='grade'>" + cp("nT1", "Testemunha 1") + cp("nT1c", "CPF testemunha 1", "inputmode='numeric'") + cp("nT2", "Testemunha 2") + cp("nT2c", "CPF testemunha 2", "inputmode='numeric'") + "</div></div>" +
+      "<button class='btn ouro grande' id='gerarContrato'>Gerar contrato timbrado</button></div>";
+  }
+  function ligarNovoContrato() {
+    var g = $("#nGar"); if (!g) return;
+    function mostra() { $("#gFiador").hidden = g.value !== "Fiador"; $("#gCaucao").hidden = g.value !== "Caução"; $("#gSeguro").hidden = g.value !== "Seguro fiança"; }
+    g.onchange = mostra; mostra();
+    $("#nPes").onchange = function () {
+      var p = pessoa(this.value) || novaPessoa(); var f = p.fiador || {};
+      [["nNome", p.nome], ["nCpf", p.cpf], ["nRg", p.rg], ["nProf", p.profissao], ["nRenda", p.renda], ["nTel", p.telefone], ["nEmail", p.email], ["nEnd", p.enderecoAnterior], ["nFNome", f.nome], ["nFCpf", f.cpf], ["nFRg", f.rg], ["nFProf", f.profissao], ["nFTel", f.telefone], ["nFEnd", f.endereco], ["nFCNome", f.conjugeNome], ["nFCCpf", f.conjugeCpf]].forEach(function (x) { $("#" + x[0]).value = x[1] || ""; });
+      if (p.estadoCivil) $("#nCivil").value = p.estadoCivil; if (f.estadoCivil) $("#nFCivil").value = f.estadoCivil;
+    };
+    $("#nIm").onchange = function () { var im = imovel(this.value); if (im && im.valorSugerido && !$("#nValor").value) $("#nValor").value = String(im.valorSugerido).replace(".", ","); $("#nFin").value = im && im.tipo === "Comercial" ? "Comercial" : "Residencial"; };
+    $("#nIm").onchange();
+    function num(s) { return parseFloat(String($(s).value).replace(/\./g, "").replace(",", ".")) || 0; }
+    function val(s) { return $(s).value.trim(); }
+    $("#gerarContrato").onclick = function () {
+      var falta = [["nNome", "nome do inquilino"], ["nCpf", "CPF do inquilino"], ["nTel", "WhatsApp"], ["nValor", "valor do aluguel"]].filter(function (x) { return !val("#" + x[0]); });
+      if (falta.length) { toast("Falta: " + falta.map(function (x) { return x[1]; }).join(", ") + "."); $("#" + falta[0][0]).focus(); return; }
+      var cpf = soNum(val("#nCpf")); if (cpf.length !== 11 && cpf.length !== 14) return toast("Confira o CPF do inquilino.");
+      var valor = num("#nValor");
+      if (g.value === "Caução" && num("#nCau") > valor * 3) return toast("Pela lei, a caução é no máximo 3 aluguéis (" + reais(valor * 3) + ").");
+      if (g.value === "Fiador" && !val("#nFNome")) return toast("Coloque o nome do fiador.");
+      var p = pessoa($("#nPes").value); if (!p) { p = novaPessoa(); D.pessoas.push(p); }
+      p.nome = val("#nNome"); p.cpf = val("#nCpf"); p.rg = val("#nRg"); p.estadoCivil = $("#nCivil").value; p.nacionalidade = val("#nNac"); p.profissao = val("#nProf"); p.renda = num("#nRenda") || ""; p.telefone = val("#nTel"); p.email = val("#nEmail"); p.enderecoAnterior = val("#nEnd");
+      if (g.value === "Fiador") p.fiador = { nome: val("#nFNome"), cpf: val("#nFCpf"), rg: val("#nFRg"), estadoCivil: $("#nFCivil").value, profissao: val("#nFProf"), telefone: val("#nFTel"), endereco: val("#nFEnd"), conjugeNome: val("#nFCNome"), conjugeCpf: val("#nFCCpf"), nacionalidade: "brasileiro(a)" };
+      var ini = data($("#nIni").value || iso(HOJE)), meses = +$("#nPrazo").value, fim = somaDias(new Date(ini.getFullYear(), ini.getMonth() + meses, ini.getDate()), -1);
+      var seq = (D.ajustes.proxContrato = (D.ajustes.proxContrato || 0) + 1);
+      var c = { id: id(), numero: HOJE.getFullYear() + "/" + p2(Math.floor(seq / 100)) + p2(seq % 100), imovelId: $("#nIm").value, pessoaId: p.id, inquilino: p.nome, telefone: p.telefone, cpf: p.cpf, valor: valor, diaVenc: Math.min(31, Math.max(1, +$("#nDia").value || 10)), inicio: iso(ini), fim: iso(fim), prazoMeses: meses,
+        finalidade: $("#nFin").value, atividade: val("#nAtiv"), garantia: g.value, caucao: num("#nCau"), seguradora: val("#nSeg"), apolice: val("#nApo"), indice: $("#nInd").value, multa: num("#nMulta"), iptuPor: $("#nIptu").value, condominio: !!$("#nCond").value, formaPagamento: val("#nForma"),
+        extras: $("#nExt").value, testemunhas: [{ nome: val("#nT1"), cpf: val("#nT1c") }, { nome: val("#nT2"), cpf: val("#nT2c") }], ativo: true, assinatura: "nao", assinadoEm: "" };
+      D.contratos.push(c); gerarParcelas(); salvar(); location.hash = "contrato/" + c.id; toast("Contrato gerado. Confira, imprima ou mande para assinar.");
+    };
+  }
+
+  // ---------- central de alertas (WhatsApp) ----------
+  function alertasDoDia() {
+    var hojeIso = iso(new Date());
+    return D.pagamentos.filter(function (p) { var c = contrato(p.contratoId); return c && c.ativo && !p.pagoEm && dif(data(p.venc), HOJE) <= D.ajustes.diasAntes; })
+      .map(function (p) { var n = dif(data(p.venc), HOJE), tipo = n < 0 ? "atraso" : n === 0 ? "dia" : "antes"; var env = D.avisos.some(function (a) { return a.pagamentoId === p.id && a.data === hojeIso; }); return { p: p, n: n, tipo: tipo, enviado: env }; })
+      .filter(function (x) { return x.tipo !== "dia" || D.ajustes.avisoNoDia !== false; })
+      .sort(function (a, b) { return a.n - b.n; });
+  }
+  function telaAlertas() {
+    var al = alertasDoDia(), falta = al.filter(function (x) { return !x.enviado; });
+    var rot = { antes: "Lembrete amigável", dia: "Vence hoje", atraso: "Cobrança" };
+    return "<div class='boas'><div><small>WhatsApp dos inquilinos</small><h1>Alertas de hoje</h1><p>O sistema monta sozinho as mensagens do dia: lembrete antes de vencer, \"seu aluguel vence hoje\" e \"está vencido há X dias\".</p></div>" +
+      (falta.length ? "<div class='boas-acoes'><button class='btn ouro' data-disparar>Disparar " + falta.length + " alerta" + (falta.length > 1 ? "s" : "") + "</button></div>" : "") + "</div>" +
+      "<div class='kpis'>" + [["Para enviar hoje", falta.length, "r"], ["Já enviados hoje", al.length - falta.length, "v"], ["Vencem hoje", al.filter(function (x) { return x.tipo === "dia"; }).length, "o"], ["Em atraso", al.filter(function (x) { return x.tipo === "atraso"; }).length, "r"]].map(function (k) { return "<div class='kpi " + k[2] + "'><small>" + k[0] + "</small><b>" + k[1] + "</b></div>"; }).join("") + "</div>" +
+      (al.length ? "<div class='lista'>" + al.map(function (x) {
+        var c = contrato(x.p.contratoId);
+        return "<div class='linha'><div class='info com-foto'>" + avatar(c.inquilino) + "<div><b>" + esc(c.inquilino) + "</b><span>" + rot[x.tipo] + " · " + (x.n < 0 ? "vencido há " + (-x.n) + " dia" + (x.n < -1 ? "s" : "") : x.n === 0 ? "vence hoje" : "vence em " + x.n + " dia" + (x.n > 1 ? "s" : "")) + " · " + reais(x.p.valor) + "</span></div></div>" +
+          (x.enviado ? "<span class='selo pago'>Enviado hoje ✔</span>" : "<span class='selo " + (x.tipo === "atraso" ? "atraso" : "vence") + "'>A enviar</span>") + "<div class='acoes'><button class='btn zap' data-aviso='" + x.p.id + "'>" + (x.enviado ? "Reenviar" : "Enviar") + "</button></div></div>";
+      }).join("") + "</div>" : "<div class='vazio'>Nenhum alerta para hoje. Todos em dia. ✔</div>") +
+      "<div class='nota' style='margin-top:16px'><b>Como funciona:</b> todo dia o sistema separa quem precisa de aviso. Toque em <b>Disparar</b>: o WhatsApp abre com a mensagem pronta de cada inquilino, um atrás do outro; é só tocar em enviar. Os textos ficam em Ajustes › Avisos automáticos. Envio 100% sozinho, sem tocar, exige a API oficial do WhatsApp (cobrada pela Meta) e fica para a etapa da nuvem.</div>";
+  }
+  function dispararProximo() {
+    var x = alertasDoDia().filter(function (a) { return !a.enviado; })[0];
+    if (!x) { toast("Todos os alertas de hoje foram enviados. ✔"); desenhar(); return; }
+    var c = contrato(x.p.contratoId), texto = preencher(D.ajustes.msgs[x.tipo], x.p), resta = alertasDoDia().filter(function (a) { return !a.enviado; }).length;
+    modal("<h1>Alerta " + "para " + esc(c.inquilino.split(" ")[0]) + "</h1><p class='sub'>Faltam " + resta + " · " + esc(c.telefone) + "</p><div class='mensagem'>" + esc(texto) + "</div>" +
+      "<div class='botoes'><a class='btn zap grande' id='zapProx' target='_blank' rel='noopener' href='" + linkZap(c.telefone, texto) + "'>Enviar no WhatsApp e ir para o próximo</a><button class='btn grande' id='pularProx'>Pular este</button></div>");
+    $("#zapProx").onclick = function () { D.avisos.push({ id: id(), pagamentoId: x.p.id, tipo: x.tipo, data: iso(new Date()) }); salvar(); setTimeout(dispararProximo, 400); };
+    $("#pularProx").onclick = function () { D.avisos.push({ id: id(), pagamentoId: x.p.id, tipo: "pulado", data: iso(new Date()) }); salvar(); dispararProximo(); };
+  }
+
+  // ---------- jurídico ----------
+  function proxReajuste(c) { var i = data(c.inicio), r = new Date(i); while (r <= HOJE) r.setFullYear(r.getFullYear() + 1); return r; }
+  function statusJur(c) {
+    if (!c.ativo) return { cls: "futuro", txt: "Encerrado", k: "encerrados" };
+    var n = dif(data(c.fim), HOJE);
+    if (n < 0) return { cls: "atraso", txt: "Prazo vencido há " + (-n) + " dias", k: "vencer" };
+    if (c.assinatura !== "assinado") return { cls: "vence", txt: "Assinatura pendente", k: "assinatura" };
+    if (n <= 90) return { cls: "vence", txt: "Vence em " + n + " dias", k: "vencer" };
+    return { cls: "pago", txt: "Vigente", k: "vigentes" };
+  }
+  var filtroJur = "todos";
+  function telaJuridico() {
+    var cs = D.contratos.slice().sort(function (a, b) { return a.fim < b.fim ? -1 : 1; });
+    var vig = cs.filter(function (c) { return c.ativo; }), venc = vig.filter(function (c) { return dif(data(c.fim), HOJE) <= 90; }), ass = vig.filter(function (c) { return c.assinatura !== "assinado"; }), reaj = vig.filter(function (c) { return dif(proxReajuste(c), HOJE) <= 60; });
+    var lista = cs.filter(function (c) { var s = statusJur(c); return filtroJur === "todos" ? c.ativo : filtroJur === "vencer" ? c.ativo && dif(data(c.fim), HOJE) <= 90 : filtroJur === "assinatura" ? c.ativo && c.assinatura !== "assinado" : filtroJur === "reajuste" ? c.ativo && dif(proxReajuste(c), HOJE) <= 60 : !c.ativo; });
+    return "<div class='boas'><div><small>Gestão de contratos</small><h1>Jurídico</h1><p>Prazos, reajustes, assinaturas e os documentos de cada locação, timbrados e prontos.</p></div><div class='boas-acoes'><button class='btn ouro' data-novocontratogeral>+ Novo contrato de aluguel</button></div></div>" +
+      "<div class='kpis'><div class='kpi destaque'><small>Contratos vigentes</small><b>" + vig.length + "</b><span>" + cs.filter(function (c) { return !c.ativo; }).length + " encerrados</span></div><div class='kpi " + (venc.length ? "r" : "v") + "'><small>Vencem em 90 dias</small><b>" + venc.length + "</b><span>renovar ou encerrar</span></div><div class='kpi " + (ass.length ? "r" : "v") + "'><small>Falta assinar</small><b>" + ass.length + "</b><span>mandar o link</span></div><div class='kpi o'><small>Reajustes em 60 dias</small><b>" + reaj.length + "</b><span>gerar o aditivo</span></div></div>" +
+      "<div class='filtros'>" + [["todos", "Vigentes"], ["vencer", "A vencer"], ["assinatura", "Falta assinar"], ["reajuste", "Reajuste próximo"], ["encerrados", "Encerrados"]].map(function (x) { return "<button data-filtrojur='" + x[0] + "' class='" + (filtroJur === x[0] ? "on" : "") + "'>" + x[1] + "</button>"; }).join("") + "</div>" +
+      (lista.length ? "<div class='lista'>" + lista.map(function (c) { var s = statusJur(c); return "<a class='linha' href='#contrato/" + c.id + "'><div class='info com-foto'>" + avatar(c.inquilino) + "<div><b>" + esc(c.inquilino) + "</b><span>" + esc(imovel(c.imovelId).nome) + " · nº " + esc(c.numero || c.id.toUpperCase()) + " · até " + br(c.fim) + (c.ativo ? " · reajuste " + br(iso(proxReajuste(c))) + " (" + esc(c.indice) + ")" : "") + "</span></div></div><span class='selo " + s.cls + "'>" + s.txt + "</span><span class='seta'>›</span></a>"; }).join("") + "</div>" : "<div class='vazio'>Nenhum contrato aqui.</div>");
+  }
+  function cabecalhoDoc(titulo, c) {
+    var a = D.ajustes, lo = locador();
+    return "<div class='contrato-doc timbrado'><div class='timbre-topo'>" + marcaHtml(50) + "<div class='rc-marca'><b>" + esc(a.negocio) + "</b><small>" + esc(lo.nome) + (lo.doc ? " · " + esc(lo.doc) : "") + "</small></div><div class='timbre-dir'>Contrato nº " + esc(c.numero || c.id.toUpperCase()) + "<br>" + esc(a.cidade) + "</div></div><h2 class='ct-tit'>" + titulo + "</h2>";
+  }
+  function rodapeDoc(assin) {
+    var a = D.ajustes, lo = locador();
+    return "<p class='rc-local'>" + esc(a.cidade) + ", " + HOJE.toLocaleDateString("pt-BR", { day: "numeric", month: "long", year: "numeric" }) + ".</p><div class='ct-ass'>" + assin.map(function (x) { return "<div>" + x[0] + "<small>" + x[1] + "</small></div>"; }).join("") + "</div><div class='timbre-pe'>" + esc(a.negocio) + " · " + esc(lo.nome) + (lo.doc ? " · " + esc(lo.doc) : "") + (lo.end ? " · " + esc(lo.end) : "") + "</div></div>";
+  }
+  function docJuridico(tipo, cid) {
+    var c = contrato(cid), im = imovel(c.imovelId), p = pessoa(c.pessoaId) || {}, f = p.fiador || {}, lo = locador(), h = "";
+    var partes = "<p><b>LOCADOR(A):</b> " + esc(lo.nome) + (lo.doc ? ", CPF/CNPJ " + esc(lo.doc) : "") + ".<br><b>LOCATÁRIO(A):</b> " + esc(c.inquilino) + (p.cpf ? ", CPF " + esc(p.cpf) : "") + ".<br><b>IMÓVEL:</b> " + esc(im.nome) + (im.bairro ? ", " + esc(im.bairro) : "") + ", " + esc(D.ajustes.cidade) + ".<br><b>CONTRATO:</b> nº " + esc(c.numero || c.id.toUpperCase()) + ", de " + br(c.inicio) + ".</p>";
+    var assBase = [[esc(lo.nome), "LOCADOR(A)"], [esc(c.inquilino), "LOCATÁRIO(A)"]];
+    if (tipo === "notificacao") {
+      var ab = D.pagamentos.filter(function (q) { return q.contratoId === c.id && !q.pagoEm && data(q.venc) < HOJE; }).sort(function (a, b) { return a.venc < b.venc ? -1 : 1; });
+      var tot = 0, linhas = ab.map(function (q) { var mj = multaJuros(q); tot += q.valor + mj; return "<tr><td>Aluguel " + mesNome(q.ref) + " · venc. " + br(q.venc) + "</td><td>" + reais(q.valor) + "</td><td>" + reais(mj) + "</td><td>" + reais(q.valor + mj) + "</td></tr>"; }).join("");
+      h = cabecalhoDoc("NOTIFICAÇÃO EXTRAJUDICIAL", c) + "<p><b>NOTIFICANTE:</b> " + esc(lo.nome) + (lo.doc ? ", CPF/CNPJ " + esc(lo.doc) : "") + ".<br><b>NOTIFICADO(A):</b> " + esc(c.inquilino) + (p.cpf ? ", CPF " + esc(p.cpf) : "") + (c.garantia === "Fiador" && f.nome ? "<br><b>FIADOR(A) CIENTIFICADO(A):</b> " + esc(f.nome) + (f.cpf ? ", CPF " + esc(f.cpf) : "") : "") + ".</p>" +
+        "<p>Pela presente, fica V. Sa. <b>NOTIFICADO(A)</b> de que, em razão do contrato de locação nº " + esc(c.numero || c.id.toUpperCase()) + ", referente ao imóvel situado em " + esc(im.nome) + ", encontram-se em aberto os seguintes valores:</p>" +
+        (ab.length ? "<table class='tabela doc-tab'><tr><td><b>Débito</b></td><td><b>Valor</b></td><td><b>Multa e juros</b></td><td><b>Total</b></td></tr>" + linhas + "<tr><td colspan='3'><b>Total atualizado até " + br(iso(HOJE)) + "</b></td><td><b>" + reais(tot) + "</b></td></tr></table>" : "<p><i>Nenhum valor vencido em aberto nesta data.</i></p>") +
+        "<p>Fica concedido o prazo de <b>5 (cinco) dias</b>, contados do recebimento desta, para o pagamento do débito acima, " + (D.ajustes.pix && D.ajustes.pix.indexOf("exemplo") < 0 ? "pela chave PIX " + esc(D.ajustes.pix) + ", " : "") + "ou para o contato com o NOTIFICANTE a fim de regularizar a situação.</p>" +
+        "<p>O não pagamento no prazo caracteriza infração contratual e legal, autorizando a rescisão do contrato e o ajuizamento de ação de despejo por falta de pagamento cumulada com cobrança dos aluguéis e encargos (arts. 9º, III, e 62 da Lei nº 8.245/1991), com acréscimo de custas e honorários advocatícios" + (c.garantia === "Fiador" ? ", respondendo o(a) fiador(a) solidariamente" : "") + ".</p><p>Caso o pagamento já tenha sido efetuado, favor desconsiderar esta notificação e enviar o comprovante.</p>" +
+        rodapeDoc([[esc(lo.nome), "NOTIFICANTE"], ["&nbsp;", "RECEBIDO POR · DATA"]]);
+    } else if (tipo === "aditivo") {
+      var pct = c._pct || 0, novo = Math.round(c.valor * (1 + pct / 100) * 100) / 100, desde = iso(proxReajuste(c));
+      h = cabecalhoDoc("TERMO ADITIVO DE REAJUSTE DE ALUGUEL", c) + partes +
+        "<p>As partes acima, de comum acordo e conforme a cláusula de reajuste do contrato de locação, resolvem aditá-lo nos seguintes termos:</p>" +
+        "<h3>CLÁUSULA 1ª · DO REAJUSTE</h3><p>Aplicada a variação acumulada do <b>" + esc(c.indice) + "</b> nos últimos 12 meses, de <b>" + String(pct).replace(".", ",") + "%</b>, o aluguel mensal passa de " + reais(c.valor) + " para <b>" + reais(novo) + "</b> (" + extenso(novo) + "), a partir do vencimento de " + br(desde) + ".</p>" +
+        "<h3>CLÁUSULA 2ª · DA RATIFICAÇÃO</h3><p>Permanecem inalteradas e em pleno vigor as demais cláusulas do contrato, inclusive a garantia, que se estende a este aditivo.</p>" +
+        rodapeDoc(assBase.concat(c.garantia === "Fiador" && f.nome ? [[esc(f.nome), "FIADOR(A)"]] : []));
+    } else if (tipo === "chaves") {
+      h = cabecalhoDoc("TERMO DE ENTREGA DE CHAVES E VISTORIA DE SAÍDA", c) + partes +
+        "<p>O LOCADOR declara ter recebido nesta data as chaves do imóvel acima, devolvido pelo LOCATÁRIO, ficando encerrada a posse direta.</p>" +
+        "<p>Realizada a vistoria de saída e comparada com o laudo de entrada, constatou-se: <span class='lacuna'>______________________________________________</span>.</p>" +
+        "<p>Ficam ressalvados ao LOCADOR os valores de aluguéis, encargos e reparos eventualmente pendentes até esta data, que poderão ser cobrados do LOCATÁRIO" + (c.garantia === "Fiador" ? " e do fiador" : "") + (c.garantia === "Caução" ? ", podendo ser descontados da caução" : "") + ". Não havendo pendências, as partes dão-se plena quitação quanto à locação.</p>" +
+        rodapeDoc(assBase);
+    } else if (tipo === "distrato") {
+      h = cabecalhoDoc("DISTRATO DE CONTRATO DE LOCAÇÃO", c) + partes +
+        "<h3>CLÁUSULA 1ª · DO OBJETO</h3><p>As partes resolvem, de comum acordo, rescindir o contrato de locação acima identificado, a partir de <span class='lacuna'>____/____/______</span>, data em que o LOCATÁRIO entregará o imóvel livre, desocupado e com as chaves, após vistoria de saída.</p>" +
+        "<h3>CLÁUSULA 2ª · DA MULTA</h3><p>Por se tratar de rescisão de comum acordo, as partes dispensam a multa compensatória prevista no contrato.</p>" +
+        "<h3>CLÁUSULA 3ª · DA QUITAÇÃO</h3><p>Pagos os aluguéis e encargos até a data da entrega das chaves e feitos os reparos apontados na vistoria de saída, as partes dar-se-ão plena, geral e irrevogável quitação, nada mais tendo a reclamar uma da outra quanto à locação" + (c.garantia === "Fiador" ? ", ficando o(a) fiador(a) exonerado(a)" : "") + ".</p>" +
+        rodapeDoc(assBase.concat(c.garantia === "Fiador" && f.nome ? [[esc(f.nome), "FIADOR(A)"]] : [], [["&nbsp;", "TESTEMUNHA 1 · CPF"], ["&nbsp;", "TESTEMUNHA 2 · CPF"]]));
+    }
+    modal("<div class='folha-modal'>" + h + "</div><div class='botoes'><button class='btn pri' data-imprimir>Imprimir / salvar PDF</button>" + (tipo === "aditivo" ? "<button class='btn ouro' id='aplicaReaj'>Aplicar o novo valor no sistema</button>" : "") + (tipo === "notificacao" && c.telefone ? "<a class='btn zap' target='_blank' rel='noopener' href='" + linkZap(c.telefone, "Olá, " + c.inquilino.split(" ")[0] + ". Segue notificação referente aos aluguéis em aberto do " + im.nome + ". Por favor, entre em contato para regularizar. " + D.ajustes.dono) + "'>Avisar pelo WhatsApp</a>" : "") + "</div>");
+    if (tipo === "aditivo") $("#aplicaReaj").onclick = function () {
+      var pct2 = parseFloat(String(c._pct || 0)) || 0; if (!pct2) return toast("Informe o percentual.");
+      var nv = Math.round(c.valor * (1 + pct2 / 100) * 100) / 100, desde2 = iso(proxReajuste(c)); c.valor = nv;
+      D.pagamentos.forEach(function (q) { if (q.contratoId === c.id && !q.pagoEm && q.venc >= desde2) q.valor = nv; }); salvar(); fecharModal(); desenhar(); toast("Aluguel reajustado para " + reais(nv) + ".");
+    };
+  }
+  function pedirReajuste(cid) {
+    var c = contrato(cid);
+    modal("<h1>Aditivo de reajuste</h1><p class='sub'>Próximo reajuste em " + br(iso(proxReajuste(c))) + " pelo " + esc(c.indice) + ". Consulte o acumulado de 12 meses do índice (site do IBGE ou da FGV) e coloque aqui.</p><label>Percentual acumulado (%)</label><input id='jPct' inputmode='decimal' placeholder='Ex.: 4,68'><div class='botoes'><button class='btn pri grande' id='okPct'>Gerar aditivo timbrado</button></div>");
+    $("#okPct").onclick = function () { var v = parseFloat($("#jPct").value.replace(",", ".")); if (!v && v !== 0) return toast("Coloque o percentual."); c._pct = v; docJuridico("aditivo", cid); };
+  }
+
+  // ---------- financeiro ----------
+  var mesFin = iso(HOJE).slice(0, 7);
+  function movimentosDoMes(ref) {
+    var receb = D.pagamentos.filter(function (p) { return p.pagoEm && p.pagoEm.slice(0, 7) === ref; }).map(function (p) { var c = contrato(p.contratoId); return { data: p.pagoEm, descricao: "Aluguel " + mesNome(p.ref) + " · " + c.inquilino, valor: p.valorPago || p.valor, tipo: "entrada", categoria: "Aluguéis", imovelId: c.imovelId, auto: true }; });
+    return receb.concat(D.caixa.filter(function (x) { return x.data.slice(0, 7) === ref; })).sort(function (a, b) { return a.data < b.data ? 1 : -1; });
+  }
+  function telaFinanceiro() {
+    var y = +mesFin.slice(0, 4), m = +mesFin.slice(5) - 1, todos = movimentosDoMes(mesFin);
+    var ent = todos.filter(function (x) { return x.tipo === "entrada"; }).reduce(function (s, x) { return s + x.valor; }, 0);
+    var sai = todos.filter(function (x) { return x.tipo === "saida"; }).reduce(function (s, x) { return s + x.valor; }, 0);
+    var aRec = D.pagamentos.filter(function (p) { var c = contrato(p.contratoId); return c && c.ativo && !p.pagoEm && p.ref <= mesFin; }).reduce(function (s, p) { return s + p.valor; }, 0);
+    var ant = iso(new Date(y, m - 1, 1)).slice(0, 7), prox = iso(new Date(y, m + 1, 1)).slice(0, 7);
+    var cats = {}; todos.filter(function (x) { return x.tipo === "saida"; }).forEach(function (x) { cats[x.categoria] = (cats[x.categoria] || 0) + x.valor; });
+    var maxC = Math.max.apply(null, [1].concat(Object.keys(cats).map(function (k) { return cats[k]; })));
+    var porIm = {}; todos.forEach(function (x) { if (!x.imovelId) return; var o = porIm[x.imovelId] = porIm[x.imovelId] || { e: 0, s: 0 }; if (x.tipo === "entrada") o.e += x.valor; else o.s += x.valor; });
+    // gráfico do ano
+    var anos = [], maxA = 1; for (var i = 0; i < 12; i++) { var r = y + "-" + p2(i + 1), mv = movimentosDoMes(r), e = mv.filter(function (x) { return x.tipo === "entrada"; }).reduce(function (s, x) { return s + x.valor; }, 0), s2 = mv.filter(function (x) { return x.tipo === "saida"; }).reduce(function (s, x) { return s + x.valor; }, 0); anos.push([r, e, s2]); maxA = Math.max(maxA, e, s2); }
+    var totAno = anos.reduce(function (s, a) { return s + a[1] - a[2]; }, 0);
+    var graf = "<svg class='graf-ano' viewBox='0 0 360 140' preserveAspectRatio='none'>" + anos.map(function (a, i) { var x = 8 + i * 29.5, he = a[1] / maxA * 112, hs = a[2] / maxA * 112; return "<rect x='" + x + "' y='" + (120 - he) + "' width='11' height='" + he + "' rx='3' fill='#0f2a4a'" + (a[0] === mesFin ? "" : " opacity='.55'") + "/><rect x='" + (x + 12) + "' y='" + (120 - hs) + "' width='11' height='" + hs + "' rx='3' fill='#c9a45c'" + (a[0] === mesFin ? "" : " opacity='.6'") + "/><text x='" + (x + 11.5) + "' y='134' text-anchor='middle' font-size='8.5' fill='#5f6b7a' style='stroke:none'>" + ["J", "F", "M", "A", "M", "J", "J", "A", "S", "O", "N", "D"][i] + "</text>"; }).join("") + "</svg>";
+    return "<div class='boas'><div><small>Financeiro</small><h1>" + mesNome(mesFin).replace(/^./, function (l) { return l.toUpperCase(); }) + "</h1><p>Tudo o que entra e sai. Os aluguéis recebidos entram sozinhos.</p></div><div class='boas-acoes'><button class='btn' data-mes='" + ant + "'>‹ Mês anterior</button><button class='btn' data-mes='" + prox + "'>Próximo ›</button></div></div>" +
+      "<div class='lancar-rapido'><button class='btn entrada' data-lancartipo='entrada'><b>+</b> Lançar receita</button><button class='btn saida' data-lancartipo='saida'><b>−</b> Lançar despesa</button><a class='btn' href='#recibos'>Recibos</a><button class='btn' data-planilha>Planilha (Excel)</button></div>" +
+      "<div class='kpis'><div class='kpi v'><small>Entradas</small><b>" + reais(ent) + "</b><span>" + todos.filter(function (x) { return x.tipo === "entrada"; }).length + " lançamentos</span></div><div class='kpi r'><small>Saídas</small><b>" + reais(sai) + "</b><span>" + todos.filter(function (x) { return x.tipo === "saida"; }).length + " lançamentos</span></div><div class='kpi destaque'><small>Resultado do mês</small><b>" + reais(ent - sai) + "</b><span>no ano: " + reais(totAno) + "</span></div><div class='kpi o'><small>A receber (em aberto)</small><b>" + reais(aRec) + "</b><span>aluguéis até " + mesNome(mesFin) + "</span></div></div>" +
+      "<div class='painel'><section>" +
+      "<div class='bloco'><div class='bloco-topo'><h3>Movimentos do mês</h3></div>" + (todos.length ? "<div class='lista'>" + todos.map(function (x) { return "<div class='linha'><div class='info com-foto'><span class='mov-ic " + (x.tipo === "saida" ? "s" : "e") + "'>" + (x.tipo === "saida" ? "−" : "+") + "</span><div><b>" + esc(x.descricao) + "</b><span>" + br(x.data) + " · " + esc(x.categoria || "") + (x.imovelId && imovel(x.imovelId) && !x.auto ? " · " + esc(imovel(x.imovelId).nome) : "") + "</span></div></div><b class='" + (x.tipo === "saida" ? "menos" : "mais") + "'>" + (x.tipo === "saida" ? "− " : "+ ") + reais(x.valor) + "</b>" + (x.id ? "<div class='acoes'><button class='btn leve' data-apagarcaixa='" + x.id + "' title='Apagar'>Apagar</button></div>" : "") + "</div>"; }).join("") + "</div>" : "<div class='vazio'>Nenhum movimento neste mês.</div>") + "</div>" +
+      "</section><aside>" +
+      "<div class='bloco'><div class='bloco-topo'><h3>Ano de " + y + "</h3></div>" + graf + "<div class='legenda'><span><i style='background:#0f2a4a'></i>Entradas</span><span><i style='background:#c9a45c'></i>Saídas</span></div></div>" +
+      "<div class='bloco'><div class='bloco-topo'><h3>Despesas por tipo</h3></div>" + (Object.keys(cats).length ? Object.keys(cats).sort(function (a, b) { return cats[b] - cats[a]; }).map(function (k) { return "<div class='barra-cat'><div><span>" + esc(k) + "</span><b>" + reais(cats[k]) + "</b></div><i><u style='width:" + Math.round(cats[k] / maxC * 100) + "%'></u></i></div>"; }).join("") : "<p class='sub' style='margin:0'>Nenhuma despesa no mês.</p>") + "</div>" +
+      "<div class='bloco'><div class='bloco-topo'><h3>Resultado por imóvel</h3></div>" + (Object.keys(porIm).length ? "<table class='tabela'>" + Object.keys(porIm).map(function (k) { var o = porIm[k]; return "<tr><td>" + esc(imovel(k) ? imovel(k).nome : "") + "</td><td class='" + (o.e - o.s < 0 ? "menos" : "mais") + "'>" + reais(o.e - o.s) + "</td></tr>"; }).join("") + "</table>" : "<p class='sub' style='margin:0'>Sem movimentos por imóvel.</p>") + "</div>" +
+      "</aside></div>";
+  }
+
+  // ---------- criar senha no primeiro acesso ----------
+  function telaCriarSenha() {
+    $("#abas").hidden = true; $("#btnAjustes").hidden = true; document.body.classList.add("portal");
+    $("#tela").innerHTML = "<div class='trava'>" + marcaHtml(110) + "<h1>" + esc(D.ajustes.negocio) + "</h1><p class='sub'>Bem-vindo ao seu painel particular. Crie uma senha para que só você tenha acesso.</p><input id='pin1' type='password' inputmode='numeric' placeholder='Nova senha' autocomplete='new-password'><input id='pin2' type='password' inputmode='numeric' placeholder='Repita a senha' autocomplete='new-password'><button class='btn ouro grande' id='pinCria'>Criar senha e entrar</button><button class='link' id='pinPula' style='margin-top:14px'>Agora não</button></div>";
+    function sai() { $("#abas").hidden = false; $("#btnAjustes").hidden = false; document.body.classList.remove("portal"); desenhar(); }
+    $("#pinCria").onclick = function () { var a = $("#pin1").value; if (a.length < 4) return toast("Use pelo menos 4 dígitos."); if (a !== $("#pin2").value) return toast("As senhas não são iguais."); D.ajustes.pin = a; salvar(); sessionStorage.setItem("lg_ok", "1"); toast("Senha criada. ✔"); sai(); };
+    $("#pinPula").onclick = function () { sessionStorage.setItem("lg_pulou", "1"); sai(); };
+  }
+
   function telaContrato(cid) {
     var c = contrato(cid); if (!c) return "<div class='vazio'>Contrato não encontrado.</div>";
     var ass = c.assinatura === "assinado" ? "<span class='selo pago'>Assinado em " + br(c.assinadoEm) + "</span>" : "<span class='selo vence'>Falta assinar</span>";
     return "<button class='voltar' onclick='history.back()'>‹ Voltar</button><div class='linha-topo'><div><h1>Contrato</h1><p class='sub' style='margin:0'>" + esc(c.inquilino) + " · " + esc(imovel(c.imovelId).nome) + "</p></div>" + ass + "</div>" +
       "<div class='botoes' style='margin-bottom:12px'><button class='btn pri' data-imprimir>Imprimir / salvar PDF</button>" + (c.assinatura !== "assinado" ? "<button class='btn zap' data-assinatura='" + c.id + "'>Mandar para assinar</button>" : "") + "<button class='btn' data-editarcontrato='" + c.id + "'>Editar dados</button><a class='btn' href='#ficha/" + c.pessoaId + "'>Ficha do inquilino</a></div>" +
-      "<div class='nota'>Modelo com as cláusulas mais comuns da Lei do Inquilinato. Peça ao seu advogado para revisar uma vez; depois o app preenche sozinho em todo contrato.</div>" +
+      "<div class='bloco docs-jur'><div class='bloco-topo'><h3>Documentos jurídicos</h3><a href='#juridico'>Jurídico ›</a></div><div class='botoes' style='margin:0'><button class='btn' data-docjur='notificacao|" + c.id + "'>Notificação de atraso</button><button class='btn' data-reajuste='" + c.id + "'>Aditivo de reajuste</button><button class='btn' data-docjur='chaves|" + c.id + "'>Termo de entrega de chaves</button><button class='btn' data-docjur='distrato|" + c.id + "'>Distrato</button>" + (c.ativo ? "<button class='btn' data-renovar='" + c.id + "'>Renovar</button><button class='btn perigo' data-encerrar='" + c.id + "'>Encerrar</button>" : "") + "</div></div>" +
+      "<div class='nota'>Contrato montado pela Lei do Inquilinato (Lei 8.245/91) com os dados preenchidos. Recomendação: o advogado de confiança valida o modelo uma vez; depois o sistema gera sozinho em toda locação.</div>" +
       "<div class='cartao folha'>" + textoContrato(c) + "</div>";
   }
 
@@ -655,7 +910,8 @@
   // ---------- tela "Mais" (celular) ----------
   function telaMais() {
     var n = naoLidasDono();
-    var it = [["#solicitacoes", "Solicitações dos inquilinos", n ? "<span class='selo atraso'>" + n + " nova" + (n > 1 ? "s" : "") + "</span>" : ""], ["#vistorias", "Vistorias", ""], ["#caixa", "Caixa (entradas e saídas)", ""], ["#recibos", "Recibos emitidos", ""], ["#ajustes", "Ajustes, marca e senha", ""], ["manual.html", "Manual de uso", ""]];
+    var nA = alertasDoDia().filter(function (x) { return !x.enviado; }).length;
+    var it = [["#alertas", "Alertas de WhatsApp", nA ? "<span class='selo atraso'>" + nA + " hoje</span>" : ""], ["#juridico", "Jurídico (contratos e documentos)", ""], ["#financeiro", "Financeiro", ""], ["#novocontrato", "Novo contrato de aluguel", ""], ["#solicitacoes", "Solicitações dos inquilinos", n ? "<span class='selo atraso'>" + n + " nova" + (n > 1 ? "s" : "") + "</span>" : ""], ["#vistorias", "Vistorias", ""], ["#recibos", "Recibos emitidos", ""], ["#ajustes", "Ajustes, marca e senha", ""], ["manual.html", "Manual de uso", ""]];
     return "<h1>Mais</h1><div class='lista' style='margin-top:12px'>" + it.map(function (x) { return "<a class='linha' href='" + x[0] + "'" + (x[0].indexOf("#") ? " target='_blank'" : "") + "><div class='info'><b>" + x[1] + "</b></div>" + (x[2] || "<span></span>") + "<span class='seta'>›</span></a>"; }).join("") + "</div>";
   }
 
@@ -777,12 +1033,12 @@
       salvar(); fecharModal(); desenhar(); toast("Resolvido e registrado.");
     };
   }
-  function formLancar(iid) {
-    modal("<h1>Lançar no caixa</h1><div class='filtros'><button class='on' data-t='saida'>Saída (despesa)</button><button data-t='entrada'>Entrada</button></div>" +
+  function formLancar(iid, tipoIni) {
+    modal("<h1>Lançar no financeiro</h1><div class='filtros'><button class='" + (tipoIni !== "entrada" ? "on" : "") + "' data-t='saida'>Despesa (saída)</button><button class='" + (tipoIni === "entrada" ? "on" : "") + "' data-t='entrada'>Receita (entrada)</button></div>" +
       "<label>Imóvel</label><select id='lIm'><option value=''>Geral (sem imóvel)</option>" + D.imoveis.map(function (im) { return "<option value='" + im.id + "'" + (im.id === iid ? " selected" : "") + ">" + esc(im.nome) + "</option>"; }).join("") + "</select>" +
-      "<div class='duas'><div><label>Tipo</label><select id='lCat'>" + ["Manutenção", "IPTU", "Condomínio", "Água e luz (vago)", "Material", "Mão de obra", "Taxas e impostos", "Outros"].map(function (x) { return "<option>" + x + "</option>"; }).join("") + "</select></div><div><label>Valor</label><input id='lValor' inputmode='decimal'></div></div>" +
+      "<div class='duas'><div><label>Tipo</label><select id='lCat'>" + ["Manutenção", "IPTU", "Condomínio", "Água e luz (vago)", "Material", "Mão de obra", "Taxas e impostos", "Seguro", "Comissão / honorários", "Caução recebida", "Multa recebida", "Outras receitas", "Outros"].map(function (x) { return "<option>" + x + "</option>"; }).join("") + "</select></div><div><label>Valor</label><input id='lValor' inputmode='decimal'></div></div>" +
       "<label>Descrição</label><input id='lDesc' placeholder='Ex.: troca do chuveiro'><label>Data</label><input type='date' id='lData' value='" + iso(HOJE) + "'><div class='botoes'><button class='btn pri grande' id='okLanc'>Salvar</button></div>");
-    var tipo = "saida";
+    var tipo = tipoIni === "entrada" ? "entrada" : "saida";
     document.querySelectorAll("[data-t]").forEach(function (b) { b.onclick = function () { tipo = b.dataset.t; document.querySelectorAll("[data-t]").forEach(function (x) { x.classList.toggle("on", x === b); }); }; });
     $("#okLanc").onclick = function () {
       var v = parseFloat(($("#lValor").value || "").replace(/\./g, "").replace(",", "."));
@@ -812,10 +1068,16 @@
       else if (d.recibo) recibo(d.recibo);
       else if ("novoimovel" in d) formImovel();
       else if (d.editarimovel) formImovel(d.editarimovel);
-      else if (d.novocontrato) formContrato(d.novocontrato);
+      else if (d.novocontrato) location.hash = "novocontrato/" + d.novocontrato;
+      else if ("novocontratogeral" in d) location.hash = "novocontrato";
+      else if (d.filtrojur) { filtroJur = d.filtrojur; desenhar(); }
+      else if ("disparar" in d) dispararProximo();
+      else if (d.docjur) { var dj = d.docjur.split("|"); docJuridico(dj[0], dj[1]); }
+      else if (d.reajuste) pedirReajuste(d.reajuste);
+      else if (d.lancartipo) formLancar("", d.lancartipo);
       else if ("novapessoa" in d) formPessoa();
       else if (d.editarpessoa) formPessoa(d.editarpessoa);
-      else if (d.alugarpara) formContrato(null, null, d.alugarpara);
+      else if (d.alugarpara) { prePessoa = d.alugarpara; location.hash = "novocontrato"; }
       else if (d.apagardoc) { var ad = d.apagardoc.split("|"); if (confirm("Apagar este documento?")) { pessoa(ad[0]).docs.splice(+ad[1], 1); salvar(); desenhar(); } }
       else if ("imprimir" in d) imprimir();
       else if (d.enviarmsg) { var em = d.enviarmsg.split("|"); enviarMsg(em[0], em[1]); if (em[1] === "inq") telaPortal(new URLSearchParams(location.search).get("inquilino")); else desenhar(); }
@@ -837,7 +1099,7 @@
       else if (d.apagarvistoria) { if (confirm("Apagar a vistoria inteira?")) { D.vistorias = D.vistorias.filter(function (x) { return x.id !== d.apagarvistoria; }); salvar(); history.back(); } }
       else if ("lancar" in d) formLancar(d.lancar);
       else if (d.apagarcaixa) { if (confirm("Apagar este lançamento?")) { D.caixa = D.caixa.filter(function (x) { return x.id !== d.apagarcaixa; }); salvar(); desenhar(); } }
-      else if (d.mes) { mesCaixa = d.mes; desenhar(); }
+      else if (d.mes) { mesCaixa = mesFin = d.mes; desenhar(); }
       else if (d.chamado) { D.chamados.filter(function (x) { return x.id === d.chamado; })[0].status = "resolvido"; salvar(); desenhar(); }
       else if (d.enviarchamado) { var tx = $("#txtChamado").value.trim(); if (!tx) return toast("Escreva o que precisa."); D.chamados.push({ id: id(), contratoId: d.enviarchamado, texto: tx, data: iso(HOJE), status: "aberto" }); salvar(); telaPortal(d.enviarchamado); toast("Pedido enviado ao proprietário."); }
       else if ("copiarpix" in d) { navigator.clipboard && navigator.clipboard.writeText(D.ajustes.pix); toast("PIX copiado."); }
