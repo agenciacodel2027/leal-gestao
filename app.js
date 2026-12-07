@@ -28,7 +28,8 @@
     try { var x = JSON.parse(localStorage.getItem(CHAVE)); if (x && x.imoveis) return migrarSolicitacoes(migrar(x)); } catch (e) {}
     return exemplo();
   }
-  function salvar() { try { localStorage.setItem(CHAVE, JSON.stringify(D)); } catch (e) { toast("Memória do aparelho cheia: apague fotos antigas."); } }
+  function salvarLocal() { if (typeof NV !== "undefined" && NV.modoInq) return; try { localStorage.setItem(CHAVE, JSON.stringify(D)); } catch (e) { toast("Memória do aparelho cheia: apague fotos antigas."); } }
+  function salvar() { salvarLocal(); if (typeof NV === "undefined") return; if (NV.modoInq) nvMudouInq(); else nvMudou(); }
 
   var MSG_PADRAO = {
     antes: "Olá, {nome}! Tudo bem? 😊\nPassando para lembrar que o aluguel do {imovel} vence no dia {data}, no valor de {valor}.\nPIX: {pix}\nQualquer dúvida, estou à disposição. Obrigado!\n{dono}",
@@ -96,6 +97,7 @@
   function gerarParcelas(d) {
     d = d || D;
     d.contratos.forEach(function (c) {
+      if (!c.chave) c.chave = chaveNova(); // chave secreta do link do inquilino
       if (!c.ativo) return;
       var ini = data(c.inicio), fim = data(c.fim);
       var limite = new Date(HOJE.getFullYear(), HOJE.getMonth() + 1, 1);
@@ -168,7 +170,7 @@
     $("#tela").innerHTML = t(partes[1]);
     if (aba === "novocontrato") { ligarNovoContrato(); if (prePessoa && $("#nPes")) { $("#nPes").value = prePessoa; $("#nPes").onchange(); prePessoa = ""; } }
     var nl = naoLidasDono(); document.querySelectorAll("[data-badge]").forEach(function (e) { e.textContent = nl || ""; e.hidden = !nl; });
-    ligar();
+    ligar(); ligarNuvem(); nvStatus();
     window.scrollTo(0, 0);
   }
 
@@ -298,7 +300,7 @@
       var ass = { assinado: "<span class='selo pago'>Assinado " + br(c.assinadoEm) + "</span>", aguardando: "<span class='selo vence'>Aguardando assinatura</span>", nao: "<span class='selo futuro'>Não enviado</span>" }[c.assinatura] || "";
       h += "<div class='cartao'><div class='item'><div class='info'><b>" + esc(c.inquilino) + "</b><span>" + esc(c.telefone) + "</span></div>" + ass + "</div>" +
         "<table class='tabela' style='margin-top:8px'><tr><td>Aluguel</td><td>" + reais(c.valor) + "</td></tr><tr><td>Vence todo dia</td><td>" + c.diaVenc + "</td></tr><tr><td>Contrato</td><td>" + br(c.inicio) + " a " + br(c.fim) + "</td></tr></table>" +
-        "<div class='botoes'><a class='btn pri' href='#contrato/" + c.id + "'>Contrato</a><a class='btn' href='#ficha/" + c.pessoaId + "'>Ficha do inquilino</a><a class='btn' href='?inquilino=" + c.id + "' target='_blank'>Ver como o inquilino vê</a><button class='btn zap' data-linkinq='" + c.id + "'>Mandar acesso ao inquilino</button><button class='btn' data-renovar='" + c.id + "'>Renovar</button><button class='btn' data-editarcontrato='" + c.id + "'>Editar</button><button class='btn perigo' data-encerrar='" + c.id + "'>Encerrar contrato</button></div></div>";
+        "<div class='botoes'><a class='btn pri' href='#contrato/" + c.id + "'>Contrato</a><a class='btn' href='#ficha/" + c.pessoaId + "'>Ficha do inquilino</a><a class='btn' href='?inquilino=" + idLink(c) + "' target='_blank'>Ver como o inquilino vê</a><button class='btn zap' data-linkinq='" + c.id + "'>Mandar acesso ao inquilino</button><button class='btn' data-renovar='" + c.id + "'>Renovar</button><button class='btn' data-editarcontrato='" + c.id + "'>Editar</button><button class='btn perigo' data-encerrar='" + c.id + "'>Encerrar contrato</button></div></div>";
       h += "<h2>Pagamentos</h2>" + D.pagamentos.filter(function (p) { return p.contratoId === c.id && dif(data(p.venc), HOJE) <= 40; }).sort(function (a, b) { return a.venc < b.venc ? 1 : -1; }).slice(0, 6).map(function (p) { return "<div class='lista'>" + cartaoPagamento(p, false) + "</div>"; }).join("").replace(/<\/div><div class='lista'>/g, "");
     } else h += "<div class='vazio'>Imóvel vago.<div class='botoes' style='justify-content:center'><button class='btn pri' data-novocontrato='" + iid + "'>Alugar: fazer contrato</button></div></div>";
     var vs = D.vistorias.filter(function (v) { return v.imovelId === iid; });
@@ -363,14 +365,14 @@
       "<p class='sub'>Use {nome}, {imovel}, {data}, {valor}, {dias}, {pix} e {dono}: o app troca pelos dados de cada inquilino.</p></div>" +
       "<button class='btn pri grande' data-salvarajustes>Salvar</button>" +
       "<h2>Ajuda</h2><div class='cartao'><a class='btn' href='manual.html' target='_blank'>Abrir o manual de uso</a></div>" +
-      "<h2>Seus dados</h2><div class='cartao'><p class='sub'>Os dados ficam guardados neste aparelho. Faça uma cópia de vez em quando.</p><div class='botoes'><button class='btn' data-copia>Baixar cópia de segurança</button><label class='btn' style='margin:0'>Restaurar cópia<input type='file' id='restaurar' accept='.json' hidden></label>" +
+      blocoNuvem() + "<h2>Seus dados</h2><div class='cartao'><p class='sub'>" + (nvOn() && NV.sessao ? "Os dados ficam neste aparelho e no banco de dados na nuvem. Se quiser, baixe também uma cópia para guardar." : "Os dados ficam guardados neste aparelho. Faça uma cópia de vez em quando.") + "</p><div class='botoes'><button class='btn' data-copia>Baixar cópia de segurança</button><label class='btn' style='margin:0'>Restaurar cópia<input type='file' id='restaurar' accept='.json' hidden></label>" +
       "<button class='btn perigo' data-zerar>Começar do zero</button></div></div>";
   }
 
   // ---------- portal do inquilino ----------
   function telaPortal(cid) {
     document.body.classList.add("portal"); $("#abas").hidden = true; $("#btnAjustes").hidden = true;
-    var c = contrato(cid);
+    var c = contratoLink(cid);
     if (!c) { $("#tela").innerHTML = "<div class='vazio'>Link inválido. Peça um novo ao proprietário.</div>"; return; }
     var im = imovel(c.imovelId);
     var ps = D.pagamentos.filter(function (p) { return p.contratoId === c.id && dif(data(p.venc), HOJE) <= 40; }).sort(function (a, b) { return a.venc < b.venc ? 1 : -1; });
@@ -388,18 +390,18 @@
       "<label>Assunto</label><select id='tipoSol'>" + TIPOS_SOL.map(function (t) { return "<option>" + t + "</option>"; }).join("") + "</select><label>Mensagem</label><textarea id='txtSol' placeholder='Ex.: a torneira da cozinha está pingando'></textarea>" +
       "<div class='botoes'><label class='btn'>📷 Foto<input type='file' id='fotoMsg' accept='image/*' hidden></label><button class='btn pri' data-novasol='" + c.id + "'>Enviar ao proprietário</button></div><div class='fotos' id='prevMsg'></div></div>";
     h += "<h2>Meus pagamentos</h2><div class='lista'>" + ps.slice(0, 8).map(function (p) { var s = situacao(p); return "<div class='linha'><div class='info'><b>" + mesNome(p.ref) + "</b><span>" + reais(p.valorPago || p.valor) + "</span></div><span class='selo " + s.cls + "'>" + s.txt + "</span>" + (p.pagoEm ? "<div class='acoes'><button class='btn' data-reciboinq='" + p.id + "'>Recibo</button></div>" : "") + "</div>"; }).join("") + "</div>";
-    h += "<h2>Meu contrato</h2><div class='cartao'><table class='tabela'><tr><td>Vigência</td><td>" + br(c.inicio) + " a " + br(c.fim) + "</td></tr><tr><td>Vencimento</td><td>todo dia " + c.diaVenc + "</td></tr><tr><td>Assinatura</td><td>" + (c.assinatura === "assinado" ? "Assinado em " + br(c.assinadoEm) : "<a href='?assinar=" + c.id + "'>Assinar agora</a>") + "</td></tr></table><div class='botoes'><button class='btn' data-vercontrato='" + c.id + "'>Ler o contrato</button></div></div>";
+    h += "<h2>Meu contrato</h2><div class='cartao'><table class='tabela'><tr><td>Vigência</td><td>" + br(c.inicio) + " a " + br(c.fim) + "</td></tr><tr><td>Vencimento</td><td>todo dia " + c.diaVenc + "</td></tr><tr><td>Assinatura</td><td>" + (c.assinatura === "assinado" ? "Assinado em " + br(c.assinadoEm) : "<a href='?assinar=" + idLink(c) + "'>Assinar agora</a>") + "</td></tr></table><div class='botoes'><button class='btn' data-vercontrato='" + c.id + "'>Ler o contrato</button></div></div>";
     h += "<h2>Vistoria e manutenções</h2>" + (vs.length ? vs.map(function (v) { return "<div class='cartao'><b>" + esc(v.tipo) + " · " + br(v.data) + "</b>" + v.itens.map(function (it) { return "<div class='item' style='margin-top:8px'><div class='info'><span>" + esc(it.comodo) + ": " + esc(it.problema) + "</span></div><span class='selo " + (it.resolvido ? "pago'>Resolvido" : "vence'>Em andamento") + "</span></div>"; }).join("") + "</div>"; }).join("") : "<p class='sub'>Nenhuma vistoria registrada.</p>");
     $("#tela").innerHTML = h; ligar();
   }
 
   // ---------- assinatura eletrônica ----------
   function telaAssinar(cid) {
-    $("#abas").hidden = true; $("#btnAjustes").hidden = true;
-    var c = contrato(cid); if (!c) { $("#tela").innerHTML = "<div class='vazio'>Link inválido.</div>"; return; }
+    document.body.classList.add("portal"); $("#abas").hidden = true; $("#btnAjustes").hidden = true;
+    var c = contratoLink(cid); if (!c) { $("#tela").innerHTML = "<div class='vazio'>Link inválido.</div>"; return; }
     var im = imovel(c.imovelId);
     $("#subtitulo").textContent = "Assinatura do contrato";
-    if (c.assinatura === "assinado") { $("#tela").innerHTML = "<div class='portal-topo'><small>Contrato</small><b>Assinado ✔</b><small>em " + br(c.assinadoEm) + " por " + esc(c.assinadoPor || c.inquilino) + "</small></div><a class='btn' href='?inquilino=" + c.id + "'>Ir para a área do inquilino</a>"; return; }
+    if (c.assinatura === "assinado") { $("#tela").innerHTML = "<div class='portal-topo'><small>Contrato</small><b>Assinado ✔</b><small>em " + br(c.assinadoEm) + " por " + esc(c.assinadoPor || c.inquilino) + "</small></div><a class='btn' href='?inquilino=" + idLink(c) + "'>Ir para a área do inquilino</a>"; return; }
     $("#tela").innerHTML = "<h1>Contrato de locação</h1><p class='sub'>Leia o contrato e assine pelo celular.</p><div class='cartao folha rolagem'>" + textoContrato(c) + "</div><div class='cartao'><table class='tabela'><tr><td>Imóvel</td><td>" + esc(im.nome) + "</td></tr><tr><td>Locatário</td><td>" + esc(c.inquilino) + "</td></tr><tr><td>Aluguel</td><td>" + reais(c.valor) + "</td></tr><tr><td>Vencimento</td><td>todo dia " + c.diaVenc + "</td></tr><tr><td>Vigência</td><td>" + br(c.inicio) + " a " + br(c.fim) + "</td></tr></table></div>" +
       "<label>Seu nome completo</label><input id='assNome' value='" + esc(c.inquilino) + "'><label>CPF</label><input id='assCpf' inputmode='numeric' value='" + esc(c.cpf || "") + "'><label>Assine com o dedo</label><canvas class='assinatura' id='tela-ass'></canvas>" +
       "<div class='botoes'><button class='btn' id='limparAss'>Limpar</button></div><label class='check'><input type='checkbox' id='assOk'> Li e concordo com o contrato</label><button class='btn pri grande' id='confirmaAss'>Assinar contrato</button>" +
@@ -415,6 +417,7 @@
     $("#confirmaAss").onclick = function () {
       if (!$("#assOk").checked) return toast("Marque que leu e concorda.");
       if (!riscou) return toast("Faça sua assinatura no quadro.");
+      c = contratoLink(cid) || c; // os dados podem ter sido atualizados enquanto a pessoa assinava
       c.assinatura = "assinado"; c.assinadoEm = iso(new Date()); c.assinadoPor = $("#assNome").value; c.cpf = $("#assCpf").value;
       c.assinaturaImg = cv.toDataURL("image/png"); var pe = pessoa(c.pessoaId); if (pe && !pe.cpf) pe.cpf = c.cpf; c.assinaturaRegistro = new Date().toLocaleString("pt-BR") + " · " + navigator.userAgent.slice(0, 80);
       salvar(); telaAssinar(cid); toast("Contrato assinado. Obrigado!");
@@ -517,7 +520,7 @@
   }
   function recibo(pid, inquilinoVendo) {
     var p = D.pagamentos.filter(function (x) { return x.id === pid; })[0], c = contrato(p.contratoId); garanteRecibo(p);
-    var link = linkBase() + "?inquilino=" + c.id;
+    var link = linkBase() + "?inquilino=" + idLink(c);
     var txt = "Olá, " + c.inquilino.split(" ")[0] + "! Recebemos o aluguel de " + mesNome(p.ref) + " (" + reais(p.valorPago || p.valor) + "). Obrigado!\nRecibo nº " + p.recibo.num + " disponível na sua área: " + link + "\n" + D.ajustes.dono;
     modal(htmlRecibo(p) + "<div class='botoes'><button class='btn pri' data-imprimir>Imprimir / salvar PDF</button>" + (inquilinoVendo ? "" : "<a class='btn zap' target='_blank' rel='noopener' href='" + linkZap(c.telefone, txt) + "'>Enviar pelo WhatsApp</a>") + "</div>");
   }
@@ -896,7 +899,7 @@
     var c = contrato(s.contratoId);
     return "<button class='voltar' onclick='history.back()'>‹ Voltar</button><div class='linha-topo'><div><h1>" + esc(s.tipo) + "</h1><p class='sub' style='margin:0'><a href='#ficha/" + c.pessoaId + "'>" + esc(c.inquilino) + "</a> · " + esc(imovel(c.imovelId).nome) + "</p></div>" + seloSol(s) + "</div>" +
       "<div class='filtros'>" + [["aberta", "Aberta"], ["andamento", "Em andamento"], ["resolvida", "Resolvida"]].map(function (x) { return "<button data-statussol='" + s.id + "|" + x[0] + "' class='" + (s.status === x[0] ? "on" : "") + "'>" + x[1] + "</button>"; }).join("") + "</div>" +
-      htmlConversa(s, false) + (c.telefone ? "<div class='botoes'><a class='btn zap' target='_blank' rel='noopener' href='" + linkZap(c.telefone, "Olá, " + c.inquilino.split(" ")[0] + "! Respondi sua solicitação no app: " + linkBase() + "?inquilino=" + c.id) + "'>Avisar no WhatsApp que respondeu</a></div>" : "");
+      htmlConversa(s, false) + (c.telefone ? "<div class='botoes'><a class='btn zap' target='_blank' rel='noopener' href='" + linkZap(c.telefone, "Olá, " + c.inquilino.split(" ")[0] + "! Respondi sua solicitação no app: " + linkBase() + "?inquilino=" + idLink(c)) + "'>Avisar no WhatsApp que respondeu</a></div>" : "");
   }
   var fotoMsg = "";
   function enviarMsg(sid, de) {
@@ -999,8 +1002,8 @@
   function linkBase() { return location.origin + location.pathname; }
   function mandarAssinatura(cid) {
     var c = contrato(cid), im = imovel(c.imovelId); if (c.assinatura === "nao") c.assinatura = "aguardando"; salvar();
-    var texto = D.ajustes.msgs.renovar.replace(/{nome}/g, c.inquilino.split(" ")[0]).replace(/{imovel}/g, im.nome).replace(/{fim}/g, br(c.fim)).replace(/{link}/g, linkBase() + "?assinar=" + c.id).replace(/{dono}/g, D.ajustes.dono);
-    modal("<h1>Mandar para assinar</h1><div class='mensagem'>" + esc(texto) + "</div><div class='botoes'><a class='btn zap grande' target='_blank' rel='noopener' href='" + linkZap(c.telefone, texto) + "'>Enviar pelo WhatsApp</a><a class='btn grande' href='?assinar=" + c.id + "' target='_blank'>Ver a tela de assinatura</a></div>");
+    var texto = D.ajustes.msgs.renovar.replace(/{nome}/g, c.inquilino.split(" ")[0]).replace(/{imovel}/g, im.nome).replace(/{fim}/g, br(c.fim)).replace(/{link}/g, linkBase() + "?assinar=" + idLink(c)).replace(/{dono}/g, D.ajustes.dono);
+    modal("<h1>Mandar para assinar</h1><div class='mensagem'>" + esc(texto) + "</div><div class='botoes'><a class='btn zap grande' target='_blank' rel='noopener' href='" + linkZap(c.telefone, texto) + "'>Enviar pelo WhatsApp</a><a class='btn grande' href='?assinar=" + idLink(c) + "' target='_blank'>Ver a tela de assinatura</a></div>");
     desenhar();
   }
 
@@ -1091,7 +1094,7 @@
       else if (d.renovar) formRenovar(d.renovar);
       else if (d.assinatura) mandarAssinatura(d.assinatura);
       else if (d.encerrar) { if (confirm("Encerrar o contrato? O imóvel fica vago e o histórico continua guardado.")) { contrato(d.encerrar).ativo = false; salvar(); desenhar(); } }
-      else if (d.linkinq) { var c = contrato(d.linkinq), txt = "Olá, " + c.inquilino.split(" ")[0] + "! Por este link você acompanha seus aluguéis, a vistoria e pode pedir consertos: " + linkBase() + "?inquilino=" + c.id; window.open(linkZap(c.telefone, txt), "_blank"); }
+      else if (d.linkinq) { var c = contrato(d.linkinq), txt = "Olá, " + c.inquilino.split(" ")[0] + "! Por este link você acompanha seus aluguéis, a vistoria e pode pedir consertos: " + linkBase() + "?inquilino=" + idLink(c); window.open(linkZap(c.telefone, txt), "_blank"); }
       else if ("novavistoria" in d) formVistoria(d.novavistoria);
       else if (d.novoitem) formItem(d.novoitem);
       else if (d.resolver) { var r = d.resolver.split("|"); formResolver(r[0], r[1]); }
@@ -1105,7 +1108,7 @@
       else if ("copiarpix" in d) { navigator.clipboard && navigator.clipboard.writeText(D.ajustes.pix); toast("PIX copiado."); }
       else if ("planilha" in d) planilha();
       else if ("copia" in d) baixar("leal-gestao-copia-" + iso(HOJE) + ".json", JSON.stringify(D), "application/json");
-      else if ("zerar" in d) { if (confirm("Apagar tudo e começar do zero? (Baixe uma cópia antes, se quiser guardar.)")) { var aj = D.ajustes; D = { versao: 1, imoveis: [], contratos: [], pagamentos: [], caixa: [], vistorias: [], chamados: [], avisos: [], pessoas: [], solicitacoes: [], ajustes: aj }; aj.proxRecibo = 1; if (aj.locadorNome === "Proprietário de exemplo") aj.locadorNome = ""; if (aj.pix.indexOf("exemplo") >= 0) aj.pix = ""; salvar(); location.hash = "imoveis"; desenhar(); } }
+      else if ("zerar" in d) { if (confirm("Apagar tudo e começar do zero? (Baixe uma cópia antes, se quiser guardar.)")) { zerarDados(); location.hash = "imoveis"; desenhar(); } }
       else if ("salvarajustes" in d) salvarAjustes();
     };
     var rs = $("#restaurar"); if (rs) rs.onchange = function (e) { var f = e.target.files[0], r = new FileReader(); r.onload = function () { try { var x = JSON.parse(r.result); if (!x.imoveis) throw 0; D = x; salvar(); toast("Cópia restaurada."); location.hash = "inicio"; desenhar(); } catch (er) { toast("Arquivo inválido."); } }; r.readAsText(f); };
@@ -1131,6 +1134,323 @@
   }
 
   function imprimir() { var m = !$("#modal").hidden; document.body.classList.toggle("imprime-modal", m); window.print(); setTimeout(function () { document.body.classList.remove("imprime-modal"); }, 500); }
+  // ---------- nuvem (Supabase): banco de dados, sincronização e cópia diária ----------
+  // Sem config.js preenchido, o app funciona só no aparelho, como antes.
+  var CFG = window.LEAL_NUVEM || {};
+  var NV = { sessao: null, versao: 0, sujo: false, mud: 0, timer: null, ocupado: false, denovo: false, ultima: "", erro: "", modoInq: "", laco: false, pendInq: false };
+  function nvOn() { return !!(CFG.url && CFG.chave); }
+  try { NV.sessao = JSON.parse(localStorage.getItem("lg_sessao")); } catch (e) {}
+  try { var st0 = JSON.parse(localStorage.getItem("lg_sync")) || {}; NV.versao = st0.versao || 0; NV.sujo = !!st0.sujo; NV.ultima = st0.ultima || ""; } catch (e) {}
+  function nvGuardaEstado() { try { localStorage.setItem("lg_sync", JSON.stringify({ versao: NV.versao, sujo: NV.sujo, ultima: NV.ultima })); } catch (e) {} }
+  function chaveNova() { var b = new Uint8Array(18); crypto.getRandomValues(b); return btoa(String.fromCharCode.apply(null, b)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); }
+  function idLink(c) { if (!nvOn()) return c.id; if (!c.chave) { c.chave = chaveNova(); salvarLocal(); } return c.chave; }
+  function contratoLink(x) { return contrato(x) || D.contratos.filter(function (c) { return c.chave && c.chave === x; })[0]; }
+
+  function nvReq(metodo, caminho, corpo, extra) {
+    var h = { apikey: CFG.chave, "Content-Type": "application/json" };
+    h.Authorization = "Bearer " + (NV.sessao && caminho.indexOf("/auth/") !== 0 ? NV.sessao.access_token : CFG.chave);
+    for (var k in (extra || {})) h[k] = extra[k];
+    return fetch(CFG.url + caminho, { method: metodo, headers: h, body: corpo == null ? undefined : JSON.stringify(corpo), cache: "no-store" }).then(function (r) {
+      return r.text().then(function (t) {
+        var j = null; try { j = t ? JSON.parse(t) : null; } catch (e) {}
+        if (!r.ok) { var er = new Error((j && (j.msg || j.message || j.error_description || j.error)) || ("erro " + r.status)); er.status = r.status; throw er; }
+        return j;
+      });
+    });
+  }
+  function nvGuardaSessao(j) {
+    var u = j.user || {};
+    NV.sessao = { access_token: j.access_token, refresh_token: j.refresh_token, expires_at: j.expires_at || Math.floor(Date.now() / 1000 + (j.expires_in || 3600)), email: u.email || (NV.sessao && NV.sessao.email) || "", uid: u.id || (NV.sessao && NV.sessao.uid) || "" };
+    localStorage.setItem("lg_sessao", JSON.stringify(NV.sessao));
+  }
+  function nvToken() {
+    if (!NV.sessao) return Promise.reject(new Error("sem login"));
+    if (NV.sessao.expires_at - 90 > Date.now() / 1000) return Promise.resolve();
+    return nvReq("POST", "/auth/v1/token?grant_type=refresh_token", { refresh_token: NV.sessao.refresh_token }).then(nvGuardaSessao, function (e) {
+      if (e.status === 400 || e.status === 401) nvSair(true);
+      throw e;
+    });
+  }
+  function nvSair(expirou) {
+    NV.sessao = null; localStorage.removeItem("lg_sessao");
+    if (expirou) toast("Entre de novo na nuvem: Ajustes › Nuvem.");
+    nvStatus();
+  }
+  function nvErro(e) {
+    NV.erro = !e.status ? "Sem internet agora: está tudo guardado no aparelho e vai para a nuvem quando a internet voltar." : nvMsgErro(e);
+    if (e.status && e.status !== 401) console.warn("nuvem:", e.message);
+    nvStatus();
+  }
+  function nvMsgErro(e) {
+    var m = String(e.message || "");
+    if (/Invalid login/i.test(m)) return "E-mail ou senha errados.";
+    if (/not confirmed/i.test(m)) return "Falta confirmar o e-mail: abra o link que chegou e depois toque em Entrar.";
+    if (/already registered|already been registered/i.test(m)) return "Esse e-mail já tem conta: toque em Entrar.";
+    if (/row-level|violates|permission/i.test(m)) return "Este e-mail não tem permissão neste painel.";
+    if (/rate limit|too many/i.test(m)) return "Muitas tentativas. Espere alguns minutos.";
+    if (!e.status) return "Sem internet.";
+    return m;
+  }
+  function nvTextoStatus() {
+    if (!NV.sessao) return "Nuvem desligada neste aparelho.";
+    var t = "Conectado como <b>" + esc(NV.sessao.email) + "</b>. ";
+    if (NV.erro) return t + esc(NV.erro);
+    if (NV.sujo) return t + "Enviando as mudanças para a nuvem…";
+    return t + (NV.ultima ? "Tudo guardado na nuvem (" + quando(NV.ultima) + ")." : "Conectado.");
+  }
+  function nvStatus() {
+    var el = $("#nvStatus"); if (el) el.innerHTML = nvTextoStatus();
+    var lp = document.querySelector(".lateral-pe span");
+    if (lp && nvOn()) lp.textContent = !NV.sessao ? "🔒 Painel particular" : NV.erro ? "☁ Nuvem: sem conexão" : NV.sujo ? "☁ Nuvem: enviando…" : "☁ Nuvem: tudo guardado";
+  }
+
+  // fotos e documentos vão à parte (tabela leal_fotos); no painel fica só "lgfoto:<id>"
+  function nvHash(s) { var a = 2166136261, b = 5381; for (var i = 0; i < s.length; i++) { var c = s.charCodeAt(i); a = Math.imul(a ^ c, 16777619); b = ((b << 5) + b + c) | 0; } return (a >>> 0).toString(36) + (b >>> 0).toString(36) + s.length.toString(36); }
+  function nvSeparar(o, fotos) {
+    if (typeof o === "string") { if (o.length > 300 && o.indexOf("data:") === 0) { var h = nvHash(o); fotos[h] = o; return "lgfoto:" + h; } return o; }
+    if (Array.isArray(o)) return o.map(function (x) { return nvSeparar(x, fotos); });
+    if (o && typeof o === "object") { var r = {}; for (var k in o) r[k] = nvSeparar(o[k], fotos); return r; }
+    return o;
+  }
+  function nvRefs(o, ids) {
+    if (typeof o === "string") { if (o.indexOf("lgfoto:") === 0) ids[o.slice(7)] = 1; }
+    else if (o && typeof o === "object") for (var k in o) nvRefs(o[k], ids);
+    return ids;
+  }
+  function nvJuntar(o, fotos) {
+    if (typeof o === "string") return o.indexOf("lgfoto:") === 0 ? (fotos[o.slice(7)] || "") : o;
+    if (Array.isArray(o)) return o.map(function (x) { return nvJuntar(x, fotos); });
+    if (o && typeof o === "object") { var r = {}; for (var k in o) r[k] = nvJuntar(o[k], fotos); return r; }
+    return o;
+  }
+  function nvFotosOk() { try { return JSON.parse(localStorage.getItem("lg_fotos_ok")) || {}; } catch (e) { return {}; } }
+  function nvSubirFotos(ids, fotos, ok) {
+    var lote = ids.splice(0, 6);
+    if (!lote.length) return Promise.resolve();
+    return nvReq("POST", "/rest/v1/leal_fotos?on_conflict=dono,id", lote.map(function (k) { return { dono: NV.sessao.uid, id: k, data: fotos[k] }; }), { Prefer: "resolution=ignore-duplicates,return=minimal" }).then(function () {
+      lote.forEach(function (k) { ok[k] = 1; }); try { localStorage.setItem("lg_fotos_ok", JSON.stringify(ok)); } catch (e) {}
+      return nvSubirFotos(ids, fotos, ok);
+    });
+  }
+  function nvBaixarFotos(d) {
+    var ids = Object.keys(nvRefs(d, {})), fotos = {}, ok = nvFotosOk();
+    // as que já estão no aparelho não precisam vir de novo
+    var locais = {}; nvSeparar(D, locais);
+    ids = ids.filter(function (k) { if (locais[k]) { fotos[k] = locais[k]; return false; } return true; });
+    function lote() {
+      var l = ids.splice(0, 20); if (!l.length) return Promise.resolve();
+      return nvReq("GET", "/rest/v1/leal_fotos?select=id,data&id=in.(" + l.join(",") + ")", null).then(function (r) { (r || []).forEach(function (x) { fotos[x.id] = x.data; ok[x.id] = 1; }); return lote(); });
+    }
+    return lote().then(function () { try { localStorage.setItem("lg_fotos_ok", JSON.stringify(ok)); } catch (e) {} return nvJuntar(d, fotos); });
+  }
+
+  // a parte de cada inquilino (sem senha, sem documentos, sem dados dos outros)
+  function nvPortalDe(c) {
+    var im = imovel(c.imovelId) || {}, imL = {}, aj = {}, pe = pessoa(c.pessoaId), peL = null;
+    for (var k in im) if (k !== "fotos") imL[k] = im[k];
+    for (var a in D.ajustes) if (a !== "pin") aj[a] = D.ajustes[a];
+    if (pe) { peL = {}; for (var p in pe) if (p !== "docs" && p !== "obs") peL[p] = pe[p]; peL.docs = []; }
+    return { versao: D.versao || 1, portal: true, ajustes: aj, imoveis: [imL], contratos: [c], pessoas: peL ? [peL] : [],
+      pagamentos: D.pagamentos.filter(function (x) { return x.contratoId === c.id; }),
+      solicitacoes: D.solicitacoes.filter(function (x) { return x.contratoId === c.id; }),
+      vistorias: D.vistorias.filter(function (v) { return v.imovelId === im.id; }), caixa: [], avisos: [], chamados: [] };
+  }
+  function nvPublicarPortais() {
+    var hs = {}; try { hs = JSON.parse(localStorage.getItem("lg_portal_h")) || {}; } catch (e) {}
+    var linhas = [];
+    D.contratos.forEach(function (c) { var dados = nvPortalDe(c), h = nvHash(JSON.stringify(dados)); if (hs[c.chave] !== h) linhas.push({ row: { dono: NV.sessao.uid, chave: c.chave, contrato_id: c.id, dados: dados, atualizado: new Date().toISOString() }, h: h }); });
+    function lote() {
+      var l = linhas.splice(0, 4); if (!l.length) return Promise.resolve();
+      return nvReq("POST", "/rest/v1/leal_portal?on_conflict=chave", l.map(function (x) { return x.row; }), { Prefer: "resolution=merge-duplicates,return=minimal" }).then(function () {
+        l.forEach(function (x) { hs[x.row.chave] = x.h; }); try { localStorage.setItem("lg_portal_h", JSON.stringify(hs)); } catch (e) {}
+        return lote();
+      });
+    }
+    return lote();
+  }
+
+  function nvMudou() {
+    if (!nvOn() || NV.modoInq) return;
+    NV.mud++; NV.sujo = true; nvGuardaEstado();
+    if (!NV.sessao) return;
+    nvStatus(); clearTimeout(NV.timer); NV.timer = setTimeout(nvEnviar, 2500);
+  }
+  function nvEnviar() {
+    if (!nvOn() || !NV.sessao || NV.modoInq) return Promise.resolve();
+    if (NV.ocupado) { NV.denovo = true; return Promise.resolve(); }
+    NV.ocupado = true;
+    var marca = NV.mud;
+    var semChave = D.contratos.filter(function (c) { return !c.chave; });
+    if (semChave.length) { semChave.forEach(function (c) { c.chave = chaveNova(); }); salvarLocal(); }
+    var fotos = {}, dados = nvSeparar(D, fotos), ok = nvFotosOk();
+    var novas = Object.keys(fotos).filter(function (k) { return !ok[k]; });
+    return nvToken().then(function () { return nvSubirFotos(novas, fotos, ok); })
+      .then(function () { return nvReq("GET", "/rest/v1/leal_dados?select=versao", null); })
+      .then(function (r) {
+        var v = r && r[0] ? r[0].versao : 0;
+        return nvReq("POST", "/rest/v1/leal_dados?on_conflict=dono", { dono: NV.sessao.uid, dados: dados, versao: v + 1, atualizado: new Date().toISOString() }, { Prefer: "resolution=merge-duplicates,return=minimal" }).then(function () { NV.versao = v + 1; });
+      })
+      .then(nvPublicarPortais)
+      .then(function () { NV.erro = ""; NV.ultima = new Date().toISOString(); if (NV.mud === marca) NV.sujo = false; else NV.denovo = true; nvGuardaEstado(); nvStatus(); })
+      .catch(function (e) { nvErro(e); if (e.status && e.status !== 401) toast("Nuvem: " + nvMsgErro(e)); })
+      .then(function () { NV.ocupado = false; if (NV.denovo) { NV.denovo = false; clearTimeout(NV.timer); NV.timer = setTimeout(nvEnviar, 1500); } });
+  }
+  function nvBaixar(forcar) {
+    return nvToken().then(function () { return nvReq("GET", "/rest/v1/leal_dados?select=dados,versao", null); }).then(function (r) {
+      if (!r || !r[0]) return "vazio";
+      if (!forcar && r[0].versao <= NV.versao) return "igual";
+      if (!forcar && NV.sujo) return "conflito";
+      return nvBaixarFotos(r[0].dados).then(function (d) {
+        D = migrarSolicitacoes(migrar(d)); gerarParcelas(); salvarLocal();
+        NV.versao = r[0].versao; NV.sujo = false; NV.erro = ""; NV.ultima = new Date().toISOString(); nvGuardaEstado(); nvStatus();
+        return "baixou";
+      });
+    });
+  }
+  // o que os inquilinos mandaram (pedidos, mensagens, assinatura) entra no painel
+  function nvMesclar(cid, x, alvo, soInq) {
+    var dd = alvo || D, c = dd.contratos.filter(function (k) { return k.id === cid; })[0], novas = 0;
+    if (!c || !x) return 0;
+    (x.solicitacoes || []).forEach(function (s) {
+      if (!s || s.contratoId !== cid || !s.mensagens) return;
+      var l = dd.solicitacoes.filter(function (y) { return y.id === s.id; })[0];
+      var msgs = s.mensagens.filter(function (m) { return m.de === "inq"; });
+      if (!l) { if (!msgs.length) return; dd.solicitacoes.push({ id: s.id, contratoId: cid, tipo: String(s.tipo || "Outro assunto"), status: "aberta", lidaDono: false, lidaInq: true, mensagens: msgs }); novas += msgs.length; return; }
+      if (l.contratoId !== cid) return;
+      var tem = {}; l.mensagens.forEach(function (m) { tem[m.data + "|" + m.de + "|" + m.texto] = 1; });
+      msgs.forEach(function (m) { if (tem[m.data + "|" + m.de + "|" + m.texto]) return; l.mensagens.push(m); novas++; if (!soInq) { l.lidaDono = false; if (l.status === "resolvida") l.status = "aberta"; } });
+      l.mensagens.sort(function (a, b) { return a.data < b.data ? -1 : 1; });
+      if (s.lidaInq) l.lidaInq = true;
+    });
+    var a = x.assinatura;
+    if (a && a.assinadoEm && c.assinatura !== "assinado") { c.assinatura = "assinado"; c.assinadoEm = a.assinadoEm; c.assinadoPor = a.assinadoPor; c.assinaturaImg = a.assinaturaImg; c.assinaturaRegistro = a.assinaturaRegistro; if (a.cpf) c.cpf = a.cpf; novas++; }
+    return novas;
+  }
+  function nvEntrada() {
+    return nvToken().then(function () { return nvReq("GET", "/rest/v1/leal_entrada?select=id,contrato_id,conteudo&order=id&limit=200", null); }).then(function (r) {
+      if (!r || !r.length) return 0;
+      var n = 0; r.forEach(function (e) { n += nvMesclar(e.contrato_id, e.conteudo); });
+      salvar();
+      return nvReq("DELETE", "/rest/v1/leal_entrada?id=lte." + r[r.length - 1].id, null, { Prefer: "return=minimal" }).then(function () { return n; });
+    });
+  }
+  function redesenharSeguro() {
+    var foco = document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
+    if (!$("#modal").hidden || foco || aba === "novocontrato" || aba === "ajustes") return;
+    var y = window.scrollY; desenhar(); window.scrollTo(0, y);
+  }
+  function nvCiclo() {
+    if (!nvOn() || !NV.sessao || NV.ocupado || NV.modoInq) return Promise.resolve();
+    return nvBaixar(false).then(function (r) {
+      if (r === "baixou") redesenharSeguro();
+      if (r === "vazio" || r === "conflito" || NV.sujo) return nvEnviar();
+    }).then(nvEntrada).then(function (n) {
+      if (n) { toast(n === 1 ? "Chegou 1 novidade de inquilino." : "Chegaram " + n + " novidades de inquilinos."); redesenharSeguro(); }
+      else if (!NV.sujo) return nvPublicarPortais();
+    }).catch(nvErro);
+  }
+  function nvIniciarDono() {
+    if (!nvOn() || !NV.sessao || NV.laco) return;
+    NV.laco = true; nvStatus(); nvCiclo();
+    setInterval(function () { if (!document.hidden) nvCiclo(); }, 45000);
+    window.addEventListener("focus", function () { nvCiclo(); });
+    window.addEventListener("online", function () { nvCiclo(); });
+  }
+
+  // entrar ou criar a conta da nuvem (a pessoa digita; nada fica guardado além da sessão)
+  function blocoNuvem() {
+    if (!nvOn()) return "";
+    if (!NV.sessao) return "<h2>Nuvem e cópia automática</h2><div class='cartao'><p class='sub'>Entre para guardar tudo no banco de dados na nuvem: abre igual no celular e no computador, o inquilino acompanha pelo link dele e todo dia sai uma cópia de segurança automática.</p>" +
+      "<label>E-mail</label><input id='nvEmail' type='email' autocomplete='username' inputmode='email'><label>Senha da nuvem (mínimo 6)</label><input id='nvSenha' type='password' autocomplete='current-password'>" +
+      "<div class='botoes'><button class='btn pri' id='nvEntrar'>Entrar</button><button class='btn' id='nvCriar'>Criar minha conta</button></div></div>";
+    return "<h2>Nuvem e cópia automática</h2><div class='cartao'><p class='sub' id='nvStatus'>" + nvTextoStatus() + "</p><p class='sub'>Todo dia, às 3h, a nuvem guarda sozinha uma cópia de tudo (as dos últimos 60 dias ficam guardadas).</p>" +
+      "<div class='botoes'><button class='btn pri' id='nvAgora'>Sincronizar agora</button><button class='btn' id='nvCopias'>Cópias automáticas</button><button class='btn leve' id='nvSairBtn'>Sair da nuvem</button></div></div>";
+  }
+  function ligarNuvem() {
+    var b;
+    if ((b = $("#nvEntrar"))) b.onclick = function () { nvEntrarOuCriar(false); };
+    if ((b = $("#nvCriar"))) b.onclick = function () { nvEntrarOuCriar(true); };
+    if ((b = $("#nvAgora"))) b.onclick = function () { toast("Sincronizando…"); NV.sujo = true; nvEnviar().then(nvCiclo).then(function () { if (!NV.erro) toast("Tudo guardado na nuvem ✔"); desenhar(); }); };
+    if ((b = $("#nvSairBtn"))) b.onclick = function () { if (confirm("Sair da nuvem neste aparelho? Os dados continuam guardados lá e neste aparelho.")) { nvSair(); desenhar(); } };
+    if ((b = $("#nvCopias"))) b.onclick = nvTelaCopias;
+  }
+  function nvEntrarOuCriar(criar) {
+    var em = $("#nvEmail").value.trim(), se = $("#nvSenha").value;
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)) return toast("Digite um e-mail válido.");
+    if (se.length < 6) return toast("A senha precisa de pelo menos 6 letras ou números.");
+    toast(criar ? "Criando a conta…" : "Entrando…");
+    (criar ? nvReq("POST", "/auth/v1/signup?redirect_to=" + encodeURIComponent(linkBase()), { email: em, password: se }) : nvReq("POST", "/auth/v1/token?grant_type=password", { email: em, password: se })).then(function (j) {
+      if (!j || !j.access_token) { modal("<h1>Confirme seu e-mail</h1><p>Mandamos um link para <b>" + esc(em) + "</b>. Abra o e-mail (veja também o spam), toque no link e depois volte aqui e toque em <b>Entrar</b>.</p>"); return; }
+      nvGuardaSessao(j); return nvPrimeiraVez();
+    }).catch(function (e) { toast(nvMsgErro(e)); });
+  }
+  function nvPrimeiraVez() {
+    return nvReq("GET", "/rest/v1/leal_dados?select=versao,atualizado", null).then(function (r) {
+      if (r && r[0]) {
+        if (confirm("Já existem dados na nuvem (de " + new Date(r[0].atualizado).toLocaleString("pt-BR") + ").\n\nOK = trazer os dados da nuvem para este aparelho.\nCancelar = manter os deste aparelho e mandar para a nuvem.")) return nvBaixar(true);
+        NV.versao = r[0].versao; NV.sujo = true; return nvEnviar();
+      }
+      if (D.ajustes.locadorNome === "Proprietário de exemplo" && confirm("Este aparelho está com os dados de exemplo.\n\nOK = começar a nuvem vazia, só com a sua marca.\nCancelar = mandar os dados de exemplo.")) zerarDados();
+      NV.sujo = true; return nvEnviar();
+    }).then(function () {
+      if (!NV.erro) toast("Nuvem ligada ✔ Tudo guardado.");
+      nvIniciarDono(); desenhar();
+    }).catch(function (e) { nvErro(e); toast(nvMsgErro(e)); desenhar(); });
+  }
+  function nvTelaCopias() {
+    nvToken().then(function () { return nvReq("GET", "/rest/v1/leal_copias?select=dia&order=dia.desc&limit=60", null); }).then(function (r) {
+      modal("<h1>Cópias automáticas</h1><p class='sub'>A nuvem guarda uma cópia por dia. Escolha um dia para voltar tudo como estava.</p>" +
+        (r && r.length ? "<div class='lista'>" + r.map(function (x) { return "<div class='linha'><div class='info'><b>" + br(x.dia) + "</b></div><div class='acoes'><button class='btn' data-nvdia='" + x.dia + "'>Restaurar</button></div></div>"; }).join("") + "</div>" : "<div class='vazio'>A primeira cópia sai hoje de madrugada, às 3h.</div>"));
+      document.querySelectorAll("[data-nvdia]").forEach(function (b) { b.onclick = function () { nvRestaurar(b.dataset.nvdia); }; });
+    }).catch(function (e) { toast(nvMsgErro(e)); });
+  }
+  function nvRestaurar(dia) {
+    if (!confirm("Voltar tudo como estava em " + br(dia) + "? O que mudou depois desse dia será substituído.")) return;
+    nvToken().then(function () { return nvReq("GET", "/rest/v1/leal_copias?select=dados&dia=eq." + dia, null); }).then(function (r) {
+      if (!r || !r[0]) throw new Error("Cópia não encontrada.");
+      return nvBaixarFotos(r[0].dados);
+    }).then(function (d) { D = migrarSolicitacoes(migrar(d)); gerarParcelas(); salvar(); fecharModal(); toast("Cópia de " + br(dia) + " restaurada ✔"); location.hash = "inicio"; desenhar(); })
+      .catch(function (e) { toast(nvMsgErro(e)); });
+  }
+
+  // aparelho do inquilino: lê só a parte dele pela chave do link e manda as novidades
+  function nvIniciarInquilino(chave) {
+    NV.modoInq = chave;
+    var cache = null; try { cache = JSON.parse(localStorage.getItem("lg_inq_" + chave)); } catch (e) {}
+    try { NV.pendInq = localStorage.getItem("lg_inq_pend_" + chave) === "1"; } catch (e) {}
+    if (cache) { D = cache; desenhar(); } else { $("#abas").hidden = true; $("#btnAjustes").hidden = true; document.body.classList.add("portal"); $("#tela").innerHTML = "<div class='vazio'>Carregando…</div>"; }
+    function ler() {
+      if (NV.pendInq) nvEnviarInq();
+      return nvReq("POST", "/rest/v1/rpc/leal_portal_ler", { p_chave: chave }).then(function (d) {
+        if (!d) { if (!cache) $("#tela").innerHTML = "<div class='vazio'>Link inválido. Peça um novo ao proprietário.</div>"; return; }
+        var meu = D && D.portal ? D : null;
+        d = migrarSolicitacoes(d);
+        if (meu) { var c0 = meu.contratos[0]; nvMesclar(c0.id, { solicitacoes: meu.solicitacoes, assinatura: c0.assinatura === "assinado" ? c0 : null }, d, true); }
+        D = d; cache = d; try { localStorage.setItem("lg_inq_" + chave, JSON.stringify(d)); } catch (e) {}
+        var foco = document.activeElement && /INPUT|TEXTAREA|SELECT|CANVAS/.test(document.activeElement.tagName);
+        var escrevendo = ($("#txtSol") && $("#txtSol").value) || ($("#txtMsg") && $("#txtMsg").value) || $("#tela-ass");
+        if (!foco && !escrevendo) { var y = window.scrollY; desenhar(); window.scrollTo(0, y); }
+      }).catch(function () { if (!cache) $("#tela").innerHTML = "<div class='vazio'>Sem internet. Abra de novo quando estiver conectado.</div>"; });
+    }
+    ler();
+    setInterval(function () { if (!document.hidden) ler(); }, 30000);
+    window.addEventListener("focus", ler); window.addEventListener("online", ler);
+  }
+  function nvMudouInq() {
+    try { localStorage.setItem("lg_inq_" + NV.modoInq, JSON.stringify(D)); localStorage.setItem("lg_inq_pend_" + NV.modoInq, "1"); } catch (e) {}
+    NV.pendInq = true; clearTimeout(NV.timer); NV.timer = setTimeout(nvEnviarInq, 600);
+  }
+  function nvEnviarInq() {
+    var c = D.contratos[0]; if (!c) return;
+    var conteudo = { solicitacoes: D.solicitacoes.filter(function (s) { return s.contratoId === c.id && s.mensagens.some(function (m) { return m.de === "inq"; }); }).map(function (s) { return { id: s.id, contratoId: s.contratoId, tipo: s.tipo, lidaInq: s.lidaInq, mensagens: s.mensagens.filter(function (m) { return m.de === "inq"; }) }; }),
+      assinatura: c.assinatura === "assinado" ? { assinadoEm: c.assinadoEm, assinadoPor: c.assinadoPor, cpf: c.cpf, assinaturaImg: c.assinaturaImg, assinaturaRegistro: c.assinaturaRegistro } : null };
+    nvReq("POST", "/rest/v1/rpc/leal_portal_enviar", { p_chave: NV.modoInq, p_conteudo: conteudo }).then(function () {
+      NV.pendInq = false; try { localStorage.removeItem("lg_inq_pend_" + NV.modoInq); } catch (e) {}
+    }).catch(function () { /* sem internet: tenta de novo ao voltar */ });
+  }
+
+  function zerarDados() { var aj = D.ajustes; D = { versao: 1, imoveis: [], contratos: [], pagamentos: [], caixa: [], vistorias: [], chamados: [], avisos: [], pessoas: [], solicitacoes: [], ajustes: aj }; aj.proxRecibo = 1; if (aj.locadorNome === "Proprietário de exemplo") aj.locadorNome = ""; if (aj.pix.indexOf("exemplo") >= 0) aj.pix = ""; salvar(); }
+
   // ---------- modal e aviso ----------
   function modal(html) { $("#conteudoModal").innerHTML = html; $("#modal").hidden = false; }
   function fecharModal() { $("#modal").hidden = true; }
@@ -1142,6 +1462,9 @@
   window.addEventListener("hashchange", desenhar);
   window.addEventListener("popstate", function () { var q = new URLSearchParams(location.search); if (q.get("inquilino")) telaPortal(q.get("inquilino")); });
 
-  gerarParcelas(); salvar(); desenhar();
+  gerarParcelas();
+  var qIni = new URLSearchParams(location.search), linkIni = qIni.get("inquilino") || qIni.get("assinar");
+  if (nvOn() && linkIni && !contratoLink(linkIni)) nvIniciarInquilino(linkIni);
+  else { salvarLocal(); desenhar(); nvIniciarDono(); }
   if ("serviceWorker" in navigator && location.protocol !== "file:") navigator.serviceWorker.register("sw.js").catch(function () {});
 })();
