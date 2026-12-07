@@ -25,7 +25,7 @@
   // ---------- dados ----------
   var D;
   function carregar() {
-    try { var x = JSON.parse(localStorage.getItem(CHAVE)); if (x && x.imoveis) return x; } catch (e) {}
+    try { var x = JSON.parse(localStorage.getItem(CHAVE)); if (x && x.imoveis) return migrarSolicitacoes(migrar(x)); } catch (e) {}
     return exemplo();
   }
   function salvar() { try { localStorage.setItem(CHAVE, JSON.stringify(D)); } catch (e) { toast("Memória do aparelho cheia: apague fotos antigas."); } }
@@ -83,6 +83,12 @@
         { id: id(), comodo: "Cozinha", problema: "Infiltração no teto perto da pia", foto: "", resolvido: false, resolvidoEm: "", fotoDepois: "", custo: 0 }] }
     ];
     d.chamados = [{ id: id(), contratoId: "ct6", texto: "A descarga do banheiro está vazando.", data: iso(somaDias(HOJE, -1)), status: "aberto" }];
+    migrar(d); enriquecerExemplo(d); migrarSolicitacoes(d);
+    d.solicitacoes.push({ id: id(), contratoId: "ct3", tipo: "Segunda via / pagamento", status: "andamento", lidaDono: true, lidaInq: false, mensagens: [
+      { de: "inq", texto: "Boa tarde! Vou atrasar uns dias o aluguel deste mês, recebo dia 12. Pode ser?", data: iso(somaDias(HOJE, -6)) + "T14:20", foto: "" },
+      { de: "dono", texto: "Boa tarde, Fernanda. Pode sim, sem problema. Só peço que me avise quando fizer o PIX.", data: iso(somaDias(HOJE, -6)) + "T15:02", foto: "" }] });
+    var det = [[3, 2, 2, 140, 1400], [2, 1, 1, 68, 1100], [2, 1, 1, 90, 950], [1, 1, 0, 28, 600], [0, 1, 0, 45, 1800], [3, 2, 2, 160, 1350], [2, 1, 1, 68, 1050], [1, 1, 0, 26, 580], [2, 1, 1, 85, 900], [0, 2, 4, 600, 3500], [1, 1, 0, 28, 600], [2, 1, 1, 80, 1000]];
+    d.imoveis.forEach(function (im, i) { var x = det[i]; im.quartos = x[0] || ""; im.banheiros = x[1]; im.vagas = x[2] || ""; im.area = x[3]; im.valorSugerido = x[4]; im.fotos = []; });
     return d;
   }
 
@@ -151,10 +157,12 @@
     var q = new URLSearchParams(location.search);
     if (q.get("inquilino")) return telaPortal(q.get("inquilino"));
     if (q.get("assinar")) return telaAssinar(q.get("assinar"));
+    if (D.ajustes.pin && sessionStorage.getItem("lg_ok") !== "1") return telaTrava();
     aba = partes[0] || "inicio";
-    document.querySelectorAll(".abas button").forEach(function (b) { b.classList.toggle("ativa", b.dataset.aba === aba || (aba === "imovel" && b.dataset.aba === "imoveis") || (aba === "vistoria" && b.dataset.aba === "vistorias")); });
-    var t = { inicio: telaInicio, alugueis: telaAlugueis, imoveis: telaImoveis, imovel: telaImovel, vistorias: telaVistorias, vistoria: telaVistoria, caixa: telaCaixa, ajustes: telaAjustes, pendencias: telaPendencias }[aba] || telaInicio;
+    document.querySelectorAll(".abas button").forEach(function (b) { var mapa = { imovel: "imoveis", vistoria: "vistorias", ficha: "inquilinos", contrato: "inquilinos", solicitacao: "solicitacoes", recibos: "caixa" }; b.classList.toggle("ativa", b.dataset.aba === aba || b.dataset.aba === mapa[aba]); });
+    var t = { inicio: telaInicio, alugueis: telaAlugueis, imoveis: telaImoveis, imovel: telaImovel, vistorias: telaVistorias, vistoria: telaVistoria, caixa: telaCaixa, ajustes: telaAjustes, pendencias: telaPendencias, inquilinos: telaInquilinos, ficha: telaFicha, contrato: telaContrato, recibos: telaRecibos, solicitacoes: telaSolicitacoes, solicitacao: telaSolicitacao, mais: telaMais }[aba] || telaInicio;
     $("#tela").innerHTML = t(partes[1]);
+    var nl = naoLidasDono(); document.querySelectorAll("[data-badge]").forEach(function (e) { e.textContent = nl || ""; e.hidden = !nl; });
     ligar();
     window.scrollTo(0, 0);
   }
@@ -192,7 +200,7 @@
     var lista = abertas().sort(function (a, b) { return situacao(a).ordem - situacao(b).ordem || (a.venc < b.venc ? -1 : 1); });
     var renov = D.contratos.filter(function (c) { return c.ativo && dif(data(c.fim), HOJE) <= 60; });
     var semAss = D.contratos.filter(function (c) { return c.ativo && c.assinatura !== "assinado"; });
-    var chamados = D.chamados.filter(function (x) { return x.status === "aberto"; });
+    var chamados = abertasSol();
     var pend = [];
     D.vistorias.forEach(function (v) { v.itens.forEach(function (it) { if (!it.resolvido) pend.push({ v: v, it: it }); }); });
     var saud = HOJE.getHours ? (new Date().getHours() < 12 ? "Bom dia" : new Date().getHours() < 18 ? "Boa tarde" : "Boa noite") : "Olá";
@@ -207,16 +215,16 @@
     var outros = [];
     if (renov.length) outros.push(["Contratos para renovar", renov.length, "vence"]);
     if (semAss.filter(function (c) { return renov.indexOf(c) < 0; }).length) outros.push(["Contratos sem assinatura", semAss.filter(function (c) { return renov.indexOf(c) < 0; }).length, "vence"]);
-    if (chamados.length) outros.push(["Pedidos dos inquilinos", chamados.length, "azul"]);
+    if (chamados.length) outros.push(["Solicitações dos inquilinos", chamados.length, "azul", "#solicitacoes"]);
     if (pend.length) outros.push(["Manutenções pendentes", pend.length, "vence"]);
-    if (outros.length) h += "<h2>Outras pendências</h2><div class='lista'>" + outros.map(function (o) { return "<a class='linha' href='#pendencias'><div class='info'><b>" + o[0] + "</b></div><span class='selo " + o[2] + "'>" + o[1] + "</span><span class='seta'>›</span></a>"; }).join("") + "</div>";
+    if (outros.length) h += "<h2>Outras pendências</h2><div class='lista'>" + outros.map(function (o) { return "<a class='linha' href='" + (o[3] || "#pendencias") + "'><div class='info'><b>" + o[0] + "</b></div><span class='selo " + o[2] + "'>" + o[1] + "</span><span class='seta'>›</span></a>"; }).join("") + "</div>";
     return h;
   }
 
   function telaPendencias() {
     var renov = D.contratos.filter(function (c) { return c.ativo && dif(data(c.fim), HOJE) <= 60; });
     var semAss = D.contratos.filter(function (c) { return c.ativo && c.assinatura !== "assinado" && renov.indexOf(c) < 0; });
-    var chamados = D.chamados.filter(function (x) { return x.status === "aberto"; });
+    var chamados = [];
     var pend = []; D.vistorias.forEach(function (v) { v.itens.forEach(function (it) { if (!it.resolvido) pend.push({ v: v, it: it }); }); });
     var h = "<button class='voltar' onclick='history.back()'>‹ Voltar</button><h1>Pendências</h1><p class='sub'>Contratos, pedidos e consertos que esperam por você.</p>";
     if (renov.length || semAss.length) {
@@ -248,31 +256,31 @@
   function telaImoveis() {
     var b = buscaTxt.toLowerCase();
     var lista = D.imoveis.filter(function (im) { var c = contratoDo(im.id); return !b || (im.nome + " " + im.bairro + " " + (c ? c.inquilino : "")).toLowerCase().indexOf(b) >= 0; });
-    return "<div class='linha-topo'><h1>Imóveis (" + D.imoveis.length + ")</h1><button class='btn pri' data-novoimovel>+ Imóvel</button></div>" +
+    return "<div class='linha-topo'><h1>Imóveis (" + D.imoveis.length + ")</h1><button class='btn pri' data-novoimovel>+ Cadastrar imóvel</button></div>" +
       "<input class='busca' id='busca' placeholder='Buscar por endereço, bairro ou inquilino' value='" + esc(buscaTxt) + "'><div class='lista'>" +
       lista.map(function (im) {
         var c = contratoDo(im.id), atr = c && D.pagamentos.some(function (p) { return p.contratoId === c.id && !p.pagoEm && data(p.venc) < HOJE; });
         var selo = !c ? "<span class='selo futuro'>Vago</span>" : atr ? "<span class='selo atraso'>Aluguel atrasado</span>" : "<span class='selo pago'>Em dia</span>";
-        return "<a class='linha' href='#imovel/" + im.id + "'><div class='info'><b>" + esc(im.nome) + "</b><span>" + esc(im.tipo) + " · " + esc(im.bairro) + (c ? " · " + esc(c.inquilino) + " · " + reais(c.valor) : "") + "</span></div>" + selo + "<span class='seta'>›</span></a>";
+        return "<a class='linha' href='#imovel/" + im.id + "'><div class='info com-foto'><span class='thumb'>" + (im.fotos && im.fotos[0] ? "<img src='" + im.fotos[0] + "' alt=''>" : "<svg viewBox='0 0 24 24'><path d='M4 21V9l8-5 8 5v12'/><path d='M9 21v-6h6v6'/></svg>") + "</span><div><b>" + esc(im.nome) + "</b><span>" + esc(im.tipo) + " · " + esc(im.bairro) + (c ? " · " + esc(c.inquilino) + " · " + reais(c.valor) : "") + "</span></div></div>" + selo + "<span class='seta'>›</span></a>";
       }).join("") + "</div>";
   }
 
   function telaImovel(iid) {
     var im = imovel(iid); if (!im) return "<div class='vazio'>Imóvel não encontrado.</div>";
-    var c = contratoDo(iid), h = "<button class='voltar' onclick='history.back()'>‹ Voltar</button><h1>" + esc(im.nome) + "</h1><p class='sub'>" + esc(im.tipo) + " · " + esc(im.bairro) + "</p>";
+    var c = contratoDo(iid), h = "<button class='voltar' onclick='history.back()'>‹ Voltar</button><div class='linha-topo'><div><h1>" + esc(im.nome) + "</h1><p class='sub' style='margin:0'>" + esc(im.tipo) + " · " + esc(im.bairro) + "</p></div><button class='btn' data-editarimovel='" + iid + "'>Editar</button></div>" + galeria(im) + fichaImovel(im) + "<h2>Locação</h2>";
     if (c) {
       var ass = { assinado: "<span class='selo pago'>Assinado " + br(c.assinadoEm) + "</span>", aguardando: "<span class='selo vence'>Aguardando assinatura</span>", nao: "<span class='selo futuro'>Não enviado</span>" }[c.assinatura] || "";
       h += "<div class='cartao'><div class='item'><div class='info'><b>" + esc(c.inquilino) + "</b><span>" + esc(c.telefone) + "</span></div>" + ass + "</div>" +
         "<table class='tabela' style='margin-top:8px'><tr><td>Aluguel</td><td>" + reais(c.valor) + "</td></tr><tr><td>Vence todo dia</td><td>" + c.diaVenc + "</td></tr><tr><td>Contrato</td><td>" + br(c.inicio) + " a " + br(c.fim) + "</td></tr></table>" +
-        "<div class='botoes'><a class='btn' href='?inquilino=" + c.id + "' target='_blank'>Ver como o inquilino vê</a><button class='btn zap' data-linkinq='" + c.id + "'>Mandar acesso ao inquilino</button><button class='btn' data-renovar='" + c.id + "'>Renovar</button><button class='btn' data-editarcontrato='" + c.id + "'>Editar</button><button class='btn perigo' data-encerrar='" + c.id + "'>Encerrar contrato</button></div></div>";
+        "<div class='botoes'><a class='btn pri' href='#contrato/" + c.id + "'>Contrato</a><a class='btn' href='#ficha/" + c.pessoaId + "'>Ficha do inquilino</a><a class='btn' href='?inquilino=" + c.id + "' target='_blank'>Ver como o inquilino vê</a><button class='btn zap' data-linkinq='" + c.id + "'>Mandar acesso ao inquilino</button><button class='btn' data-renovar='" + c.id + "'>Renovar</button><button class='btn' data-editarcontrato='" + c.id + "'>Editar</button><button class='btn perigo' data-encerrar='" + c.id + "'>Encerrar contrato</button></div></div>";
       h += "<h2>Pagamentos</h2>" + D.pagamentos.filter(function (p) { return p.contratoId === c.id && dif(data(p.venc), HOJE) <= 40; }).sort(function (a, b) { return a.venc < b.venc ? 1 : -1; }).slice(0, 6).map(function (p) { return "<div class='lista'>" + cartaoPagamento(p, false) + "</div>"; }).join("").replace(/<\/div><div class='lista'>/g, "");
-    } else h += "<div class='vazio'>Imóvel vago.<div class='botoes' style='justify-content:center'><button class='btn pri' data-novocontrato='" + iid + "'>Cadastrar inquilino e contrato</button></div></div>";
+    } else h += "<div class='vazio'>Imóvel vago.<div class='botoes' style='justify-content:center'><button class='btn pri' data-novocontrato='" + iid + "'>Alugar: fazer contrato</button></div></div>";
     var vs = D.vistorias.filter(function (v) { return v.imovelId === iid; });
     h += "<h2>Vistorias</h2>" + (vs.length ? "<div class='lista'>" + vs.map(cartaoVistoria).join("") + "</div>" : "") + "<button class='btn' data-novavistoria='" + iid + "'>+ Nova vistoria</button>";
     var gastos = D.caixa.filter(function (x) { return x.imovelId === iid; });
     var tot = gastos.reduce(function (s, x) { return s + (x.tipo === "saida" ? -x.valor : x.valor); }, 0);
     h += "<h2>Despesas deste imóvel</h2>" + (gastos.length ? "<div class='cartao'><table class='tabela'>" + gastos.map(function (x) { return "<tr><td>" + br(x.data) + " · " + esc(x.descricao) + "</td><td class='" + (x.tipo === "saida" ? "menos" : "mais") + "'>" + (x.tipo === "saida" ? "− " : "+ ") + reais(x.valor) + "</td></tr>"; }).join("") + "<tr><td><b>Total</b></td><td><b>" + (tot < 0 ? "− " : "") + reais(Math.abs(tot)) + "</b></td></tr></table></div>" : "<p class='sub'>Nenhuma despesa lançada.</p>") +
-      "<div class='botoes'><button class='btn' data-lancar='" + iid + "'>+ Lançar despesa</button><button class='btn' data-editarimovel='" + iid + "'>Editar imóvel</button></div>";
+      "<div class='botoes'><button class='btn' data-lancar='" + iid + "'>+ Lançar despesa</button></div>";
     return h;
   }
 
@@ -306,7 +314,7 @@
     var ent = todos.filter(function (x) { return x.tipo === "entrada"; }).reduce(function (s, x) { return s + x.valor; }, 0);
     var sai = todos.filter(function (x) { return x.tipo === "saida"; }).reduce(function (s, x) { return s + x.valor; }, 0);
     var ant = iso(new Date(y, m - 1, 1)).slice(0, 7), prox = iso(new Date(y, m + 1, 1)).slice(0, 7);
-    return "<div class='linha-topo'><h1>Caixa</h1><button class='btn pri' data-lancar>+ Lançar</button></div><p class='sub'>Entradas e saídas. Os aluguéis recebidos entram sozinhos.</p>" +
+    return "<div class='linha-topo'><h1>Caixa</h1><div class='botoes' style='margin:0'><a class='btn' href='#recibos'>Recibos</a><button class='btn pri' data-lancar>+ Lançar</button></div></div><p class='sub'>Entradas e saídas. Os aluguéis recebidos entram sozinhos.</p>" +
       "<div class='filtros'><button data-mes='" + ant + "'>‹</button><button class='on'>" + mesNome(mesCaixa) + "</button><button data-mes='" + prox + "'>›</button></div>" +
       "<div class='numeros' style='grid-template-columns:repeat(3,1fr)'><div class='num v'><small>Entrou</small><b>" + reais(ent) + "</b></div><div class='num r'><small>Saiu</small><b>" + reais(sai) + "</b></div><div class='num'><small>Sobrou</small><b>" + reais(ent - sai) + "</b></div></div>" +
       "<h2>Movimentos</h2>" + (todos.length ? "<div class='cartao'><table class='tabela'>" + todos.map(function (x) { return "<tr><td>" + br(x.data) + " · " + esc(x.descricao) + (x.imovelId ? "<br><small style='color:var(--suave)'>" + esc(imovel(x.imovelId) ? imovel(x.imovelId).nome : "") + " · " + esc(x.categoria) + "</small>" : "") + "</td><td class='" + (x.tipo === "saida" ? "menos" : "mais") + "'>" + (x.tipo === "saida" ? "− " : "+ ") + reais(x.valor) + (x.id ? " <button class='icone-btn' data-apagarcaixa='" + x.id + "' aria-label='Apagar'>×</button>" : "") + "</td></tr>"; }).join("") + "</table></div>" : "<div class='vazio'>Nenhum movimento neste mês.</div>") +
@@ -319,6 +327,8 @@
       "<h2>Sua marca</h2><div class='cartao'><label>Nome do negócio</label><input id='aNegocio' value='" + esc(a.negocio) + "'><label>Como você assina as mensagens</label><input id='aDono' value='" + esc(a.dono) + "'>" +
       "<div class='duas'><div><label>Cor principal</label><input type='color' id='aCor' value='" + a.cor + "' style='height:46px;padding:4px'></div><div><label>Logo</label><input type='file' id='aLogo' accept='image/*'></div></div>" +
       "<label>Seu WhatsApp (o inquilino manda o comprovante para ele)</label><input id='aTel' inputmode='tel' value='" + esc(a.telefone || "") + "'><label>Chave PIX para receber</label><input id='aPix' value='" + esc(a.pix) + "'></div>" +
+      "<h2>Dados do locador (saem no contrato e no recibo)</h2><div class='cartao'><label>Nome completo ou razão social</label><input id='aLocNome' value='" + esc(a.locadorNome) + "'><div class='duas'><div><label>CPF ou CNPJ</label><input id='aLocDoc' value='" + esc(a.locadorDoc) + "'></div><div><label>Cidade-UF</label><input id='aCidade' value='" + esc(a.cidade) + "'></div></div><label>Endereço</label><input id='aLocEnd' value='" + esc(a.locadorEndereco) + "'></div>" +
+      "<h2>Senha de acesso</h2><div class='cartao'><label>Senha para abrir o painel (deixe vazio para não pedir)</label><input id='aPin' type='password' inputmode='numeric' value='" + esc(a.pin) + "' autocomplete='new-password'><p class='sub' style='margin:8px 0 0'>O painel é particular: com senha, ninguém que pegar o aparelho vê seus dados. Os links dos inquilinos continuam abrindo só a parte deles.</p></div>" +
       "<h2>Avisos automáticos</h2><div class='cartao'><label>Avisar quantos dias antes de vencer</label><input type='number' id='aDias' min='1' max='15' value='" + a.diasAntes + "'>" +
       "<label class='check'><input type='checkbox' id='aDia' " + (a.avisoNoDia ? "checked" : "") + "> Avisar também no dia do vencimento</label>" +
       "<label>Cobrar depois de vencido (dias, separados por vírgula)</label><input id='aDepois' value='" + a.diasDepois.join(", ") + "'>" +
@@ -345,12 +355,15 @@
     if (prox) { var s = situacao(prox); h += "<div class='portal-topo'><small>" + (s.cls === "atraso" ? "Aluguel em aberto" : "Próximo aluguel") + "</small><b>" + reais(prox.valor) + "</b><small>Vencimento " + br(prox.venc) + " · " + s.txt + "</small></div>" +
       "<div class='cartao'><label style='margin-top:0'>PIX para pagamento</label><input readonly value='" + esc(D.ajustes.pix) + "' id='pixInq'><div class='botoes'><button class='btn pri' data-copiarpix>Copiar PIX</button><a class='btn zap' target='_blank' rel='noopener' href='" + linkZap(D.ajustes.telefone || "", "Olá! Segue o comprovante do aluguel de " + mesNome(prox.ref) + " (" + im.nome + ").") + "'>Enviar comprovante</a></div></div>"; }
     else h += "<div class='portal-topo'><small>Situação</small><b>Tudo em dia ✔</b><small>Obrigado!</small></div>";
-    h += "<h2>Meus pagamentos</h2>" + ps.slice(0, 8).map(function (p) { var s = situacao(p); return "<div class='cartao item'><div class='info'><b>" + mesNome(p.ref) + "</b><span>" + reais(p.valor) + "</span></div><span class='selo " + s.cls + "'>" + s.txt + "</span></div>"; }).join("");
-    h += "<h2>Meu contrato</h2><div class='cartao'><table class='tabela'><tr><td>Vigência</td><td>" + br(c.inicio) + " a " + br(c.fim) + "</td></tr><tr><td>Vencimento</td><td>todo dia " + c.diaVenc + "</td></tr><tr><td>Assinatura</td><td>" + (c.assinatura === "assinado" ? "Assinado em " + br(c.assinadoEm) : "<a href='?assinar=" + c.id + "'>Assinar agora</a>") + "</td></tr></table></div>";
+    var solId = new URLSearchParams(location.search).get("sol");
+    var minhas = D.solicitacoes.filter(function (x) { return x.contratoId === c.id; });
+    if (solId) { var so = minhas.filter(function (x) { return x.id === solId; })[0]; if (so) { if (!so.lidaInq) { so.lidaInq = true; salvar(); } $("#tela").innerHTML = "<button class='voltar' onclick='history.back()'>‹ Voltar</button><div class='linha-topo'><h1>" + esc(so.tipo) + "</h1>" + seloSol(so) + "</div>" + htmlConversa(so, true); ligar(); return; } }
+    h += "<h2>Fale com o proprietário</h2><div class='cartao'>" + (minhas.length ? "<div class='lista' style='box-shadow:none'>" + minhas.slice().reverse().map(function (x) { var u = x.mensagens[x.mensagens.length - 1]; return "<button class='linha linha-btn' data-abrirsol='" + x.id + "'><div class='info'><b>" + (!x.lidaInq ? "<i class='ponto'></i>" : "") + esc(x.tipo) + "</b><span>" + esc(u.texto).slice(0, 60) + " · " + quando(u.data) + "</span></div>" + seloSol(x) + "</button>"; }).join("") + "</div>" : "") +
+      "<label>Assunto</label><select id='tipoSol'>" + TIPOS_SOL.map(function (t) { return "<option>" + t + "</option>"; }).join("") + "</select><label>Mensagem</label><textarea id='txtSol' placeholder='Ex.: a torneira da cozinha está pingando'></textarea>" +
+      "<div class='botoes'><label class='btn'>📷 Foto<input type='file' id='fotoMsg' accept='image/*' hidden></label><button class='btn pri' data-novasol='" + c.id + "'>Enviar ao proprietário</button></div><div class='fotos' id='prevMsg'></div></div>";
+    h += "<h2>Meus pagamentos</h2><div class='lista'>" + ps.slice(0, 8).map(function (p) { var s = situacao(p); return "<div class='linha'><div class='info'><b>" + mesNome(p.ref) + "</b><span>" + reais(p.valorPago || p.valor) + "</span></div><span class='selo " + s.cls + "'>" + s.txt + "</span>" + (p.pagoEm ? "<div class='acoes'><button class='btn' data-reciboinq='" + p.id + "'>Recibo</button></div>" : "") + "</div>"; }).join("") + "</div>";
+    h += "<h2>Meu contrato</h2><div class='cartao'><table class='tabela'><tr><td>Vigência</td><td>" + br(c.inicio) + " a " + br(c.fim) + "</td></tr><tr><td>Vencimento</td><td>todo dia " + c.diaVenc + "</td></tr><tr><td>Assinatura</td><td>" + (c.assinatura === "assinado" ? "Assinado em " + br(c.assinadoEm) : "<a href='?assinar=" + c.id + "'>Assinar agora</a>") + "</td></tr></table><div class='botoes'><button class='btn' data-vercontrato='" + c.id + "'>Ler o contrato</button></div></div>";
     h += "<h2>Vistoria e manutenções</h2>" + (vs.length ? vs.map(function (v) { return "<div class='cartao'><b>" + esc(v.tipo) + " · " + br(v.data) + "</b>" + v.itens.map(function (it) { return "<div class='item' style='margin-top:8px'><div class='info'><span>" + esc(it.comodo) + ": " + esc(it.problema) + "</span></div><span class='selo " + (it.resolvido ? "pago'>Resolvido" : "vence'>Em andamento") + "</span></div>"; }).join("") + "</div>"; }).join("") : "<p class='sub'>Nenhuma vistoria registrada.</p>");
-    var meus = D.chamados.filter(function (x) { return x.contratoId === c.id; });
-    h += "<h2>Pedir um conserto</h2><div class='cartao'>" + meus.map(function (x) { return "<div class='item'><div class='info'><span>" + br(x.data) + " · " + esc(x.texto) + "</span></div><span class='selo " + (x.status === "aberto" ? "vence'>Recebido" : "pago'>Resolvido") + "</span></div>"; }).join("") +
-      "<label>O que precisa de conserto?</label><textarea id='txtChamado' placeholder='Ex.: a torneira da cozinha está pingando'></textarea><div class='botoes'><button class='btn pri' data-enviarchamado='" + c.id + "'>Enviar pedido</button></div></div>";
     $("#tela").innerHTML = h; ligar();
   }
 
@@ -361,7 +374,7 @@
     var im = imovel(c.imovelId);
     $("#subtitulo").textContent = "Assinatura do contrato";
     if (c.assinatura === "assinado") { $("#tela").innerHTML = "<div class='portal-topo'><small>Contrato</small><b>Assinado ✔</b><small>em " + br(c.assinadoEm) + " por " + esc(c.assinadoPor || c.inquilino) + "</small></div><a class='btn' href='?inquilino=" + c.id + "'>Ir para a área do inquilino</a>"; return; }
-    $("#tela").innerHTML = "<h1>Contrato de locação</h1><p class='sub'>Confira e assine pelo celular.</p><div class='cartao'><table class='tabela'><tr><td>Imóvel</td><td>" + esc(im.nome) + "</td></tr><tr><td>Locatário</td><td>" + esc(c.inquilino) + "</td></tr><tr><td>Aluguel</td><td>" + reais(c.valor) + "</td></tr><tr><td>Vencimento</td><td>todo dia " + c.diaVenc + "</td></tr><tr><td>Vigência</td><td>" + br(c.inicio) + " a " + br(c.fim) + "</td></tr></table></div>" +
+    $("#tela").innerHTML = "<h1>Contrato de locação</h1><p class='sub'>Leia o contrato e assine pelo celular.</p><div class='cartao folha rolagem'>" + textoContrato(c) + "</div><div class='cartao'><table class='tabela'><tr><td>Imóvel</td><td>" + esc(im.nome) + "</td></tr><tr><td>Locatário</td><td>" + esc(c.inquilino) + "</td></tr><tr><td>Aluguel</td><td>" + reais(c.valor) + "</td></tr><tr><td>Vencimento</td><td>todo dia " + c.diaVenc + "</td></tr><tr><td>Vigência</td><td>" + br(c.inicio) + " a " + br(c.fim) + "</td></tr></table></div>" +
       "<label>Seu nome completo</label><input id='assNome' value='" + esc(c.inquilino) + "'><label>CPF</label><input id='assCpf' inputmode='numeric' value='" + esc(c.cpf || "") + "'><label>Assine com o dedo</label><canvas class='assinatura' id='tela-ass'></canvas>" +
       "<div class='botoes'><button class='btn' id='limparAss'>Limpar</button></div><label class='check'><input type='checkbox' id='assOk'> Li e concordo com o contrato</label><button class='btn pri grande' id='confirmaAss'>Assinar contrato</button>" +
       "<p class='sub' style='margin-top:12px'>Ficam registrados data, hora e aparelho da assinatura.</p>";
@@ -377,40 +390,342 @@
       if (!$("#assOk").checked) return toast("Marque que leu e concorda.");
       if (!riscou) return toast("Faça sua assinatura no quadro.");
       c.assinatura = "assinado"; c.assinadoEm = iso(new Date()); c.assinadoPor = $("#assNome").value; c.cpf = $("#assCpf").value;
-      c.assinaturaImg = cv.toDataURL("image/png"); c.assinaturaRegistro = new Date().toLocaleString("pt-BR") + " · " + navigator.userAgent.slice(0, 80);
+      c.assinaturaImg = cv.toDataURL("image/png"); var pe = pessoa(c.pessoaId); if (pe && !pe.cpf) pe.cpf = c.cpf; c.assinaturaRegistro = new Date().toLocaleString("pt-BR") + " · " + navigator.userAgent.slice(0, 80);
       salvar(); telaAssinar(cid); toast("Contrato assinado. Obrigado!");
     };
   }
 
+
+  // ---------- pessoas (fichas), migração ----------
+  function pessoa(i) { return D.pessoas.filter(function (x) { return x.id === i; })[0]; }
+  function novaPessoa(nome, tel, cpf) { return { id: id(), nome: nome || "", telefone: tel || "", cpf: cpf || "", rg: "", nascimento: "", estadoCivil: "", nacionalidade: "brasileiro(a)", profissao: "", renda: "", email: "", enderecoAnterior: "", obs: "", fiador: { nome: "", cpf: "", telefone: "", endereco: "" }, docs: [] }; }
+  function migrar(d) {
+    if (!d.pessoas) d.pessoas = [];
+    d.contratos.forEach(function (c) {
+      if (!c.pessoaId) { var p = d.pessoas.filter(function (x) { return x.nome === c.inquilino; })[0]; if (!p) { p = novaPessoa(c.inquilino, c.telefone, c.cpf); d.pessoas.push(p); } c.pessoaId = p.id; }
+      if (!c.garantia) c.garantia = "Sem garantia"; if (!c.indice) c.indice = "IGP-M"; if (c.multa == null) c.multa = 10;
+      if (!c.finalidade) { var im = d.imoveis.filter(function (x) { return x.id === c.imovelId; })[0]; c.finalidade = im && im.tipo === "Comercial" ? "Comercial" : "Residencial"; }
+      if (c.caucao == null) c.caucao = 0; if (c.extras == null) c.extras = "";
+    });
+    var a = d.ajustes;
+    ["locadorNome", "locadorDoc", "locadorEndereco", "pin"].forEach(function (k) { if (a[k] == null) a[k] = ""; });
+    if (!a.cidade) a.cidade = "Coromandel-MG"; if (!a.proxRecibo) a.proxRecibo = 1;
+    return d;
+  }
+  function enriquecerExemplo(d) {
+    var prof = ["Professora", "Técnico em informática", "Enfermeira", "Estudante", "Comerciante", "Servidores públicos", "Aposentado", "Atendente", "Motorista", "Empresa"];
+    d.pessoas.forEach(function (p, i) {
+      p.profissao = prof[i] || ""; p.renda = [4200, 3800, 3500, 1900, 9000, 7500, 3200, 2100, 3100, 25000][i] || "";
+      p.email = p.nome.split(" ")[0].toLowerCase().normalize("NFD").replace(/[^a-z]/g, "") + "@exemplo.com"; p.estadoCivil = i % 2 ? "casado(a)" : "solteiro(a)";
+      p.obs = i === 2 ? "Costuma pagar depois do dia 10. Combinar lembrete." : "";
+    });
+    d.pessoas[0].fiador = { nome: "Maria Aparecida Martins", cpf: "", telefone: "34998887766", endereco: "Rua Goiás, 210, Centro" };
+    d.contratos[0].garantia = "Fiador"; d.contratos[3].garantia = "Caução"; d.contratos[3].caucao = 1200;
+    d.ajustes.locadorNome = "Proprietário de exemplo"; d.ajustes.locadorEndereco = "Coromandel-MG";
+  }
+
+  // ---------- número por extenso ----------
+  function extenso(v) {
+    var u = ["", "um", "dois", "três", "quatro", "cinco", "seis", "sete", "oito", "nove", "dez", "onze", "doze", "treze", "quatorze", "quinze", "dezesseis", "dezessete", "dezoito", "dezenove"];
+    var dz = ["", "", "vinte", "trinta", "quarenta", "cinquenta", "sessenta", "setenta", "oitenta", "noventa"];
+    var ct = ["", "cento", "duzentos", "trezentos", "quatrocentos", "quinhentos", "seiscentos", "setecentos", "oitocentos", "novecentos"];
+    function ate999(n) {
+      if (n === 100) return "cem"; var c = Math.floor(n / 100), r = n % 100, p = [];
+      if (c) p.push(ct[c]); if (r) p.push(r < 20 ? u[r] : dz[Math.floor(r / 10)] + (r % 10 ? " e " + u[r % 10] : "")); return p.join(" e ");
+    }
+    function inteiro(n) {
+      if (!n) return "zero"; var mi = Math.floor(n / 1e6), mil = Math.floor((n % 1e6) / 1000), r = n % 1000, p = [];
+      if (mi) p.push(ate999(mi) + (mi > 1 ? " milhões" : " milhão")); if (mil) p.push(mil === 1 ? "mil" : ate999(mil) + " mil");
+      if (r) p.push(ate999(r)); var t = p.join(p.length > 1 && (r < 100 || r % 100 === 0) && r ? " e " : " "); return t;
+    }
+    var re = Math.floor(v + 1e-9), cen = Math.round((v - re) * 100), t = "";
+    if (re) t = inteiro(re) + (re === 1 ? " real" : (re % 1e6 === 0 ? " de reais" : " reais"));
+    if (cen) t += (re ? " e " : "") + ate999(cen) + (cen === 1 ? " centavo" : " centavos");
+    return t || "zero real";
+  }
+
+  function marcaHtml(tam) {
+    var a = D.ajustes;
+    return "<span style='display:inline-block;width:" + tam + "px;height:" + tam + "px;border-radius:" + Math.round(tam / 4.5) + "px;overflow:hidden;vertical-align:middle'>" + (a.logo ? "<img src='" + a.logo + "' style='width:100%;height:100%;object-fit:contain'>" : LOGO) + "</span>";
+  }
+  function locador() { var a = D.ajustes; return { nome: a.locadorNome || a.dono || a.negocio, doc: a.locadorDoc, end: a.locadorEndereco }; }
+
+  // ---------- recibos ----------
+  function multaJuros(p) {
+    var c = contrato(p.contratoId), n = dif(HOJE, data(p.venc)); if (n <= 0) return 0;
+    return Math.round((p.valor * (c.multa || 0) / 100 + p.valor * 0.01 * n / 30) * 100) / 100;
+  }
+  function formRecebimento(pid) {
+    var p = D.pagamentos.filter(function (x) { return x.id === pid; })[0], c = contrato(p.contratoId), mj = multaJuros(p);
+    modal("<h1>Registrar recebimento</h1><p class='sub'>" + esc(c.inquilino) + " · aluguel de " + mesNome(p.ref) + " · venc. " + br(p.venc) + "</p>" +
+      "<div class='duas'><div><label>Aluguel</label><input id='rAl' inputmode='decimal' value='" + p.valor.toFixed(2).replace(".", ",") + "'></div><div><label>Multa e juros" + (mj ? " (atraso)" : "") + "</label><input id='rMj' inputmode='decimal' value='" + mj.toFixed(2).replace(".", ",") + "'></div></div>" +
+      "<div class='duas'><div><label>Outros (IPTU, água...)</label><input id='rOu' inputmode='decimal' value='0,00'></div><div><label>Desconto</label><input id='rDe' inputmode='decimal' value='0,00'></div></div>" +
+      "<div class='duas'><div><label>Data do pagamento</label><input type='date' id='rDt' value='" + iso(HOJE) + "'></div><div><label>Forma</label><select id='rFo'><option>PIX</option><option>Dinheiro</option><option>Transferência</option><option>Boleto</option><option>Cartão</option></select></div></div>" +
+      "<label>Observação no recibo (opcional)</label><input id='rOb' placeholder='Ex.: inclui a taxa de lixo'>" +
+      "<div class='nota' style='margin-top:14px'>Total recebido: <b id='rTot'></b></div><div class='botoes'><button class='btn pri grande' id='okReceb'>Confirmar e emitir recibo</button></div>");
+    function num(s) { return parseFloat(String(s || "0").replace(/\./g, "").replace(",", ".")) || 0; }
+    function tot() { return num($("#rAl").value) + num($("#rMj").value) + num($("#rOu").value) - num($("#rDe").value); }
+    function mostra() { $("#rTot").textContent = reais(tot()); }
+    ["#rAl", "#rMj", "#rOu", "#rDe"].forEach(function (s) { $(s).oninput = mostra; }); mostra();
+    $("#okReceb").onclick = function () {
+      p.pagoEm = $("#rDt").value || iso(HOJE); p.valorPago = tot();
+      p.recibo = { num: D.ajustes.proxRecibo++, emitidoEm: iso(HOJE), forma: $("#rFo").value, obs: $("#rOb").value,
+        itens: [["Aluguel " + mesNome(p.ref), num($("#rAl").value)], ["Multa e juros por atraso", num($("#rMj").value)], ["Outros encargos", num($("#rOu").value)], ["Desconto", -num($("#rDe").value)]].filter(function (x) { return x[1]; }) };
+      salvar(); desenhar(); recibo(p.id); toast("Recebimento registrado. ✔");
+    };
+  }
+  function garanteRecibo(p) {
+    if (!p.recibo) { p.recibo = { num: D.ajustes.proxRecibo++, emitidoEm: iso(HOJE), forma: "PIX", obs: "", itens: [["Aluguel " + mesNome(p.ref), p.valorPago || p.valor]] }; salvar(); }
+    return p.recibo;
+  }
+  function htmlRecibo(p, inquilinoVendo) {
+    var c = contrato(p.contratoId), im = imovel(c.imovelId), r = p.recibo, pe = pessoa(c.pessoaId) || {}, lo = locador(), v = p.valorPago || p.valor;
+    return "<div class='recibo'><div class='rc-topo'>" + marcaHtml(52) + "<div class='rc-marca'><b>" + esc(D.ajustes.negocio) + "</b><small>" + esc(lo.nome) + (lo.doc ? " · " + esc(lo.doc) : "") + (lo.end ? "<br>" + esc(lo.end) : "") + "</small></div>" +
+      "<div class='rc-num'><small>RECIBO Nº</small><b>" + p2(Math.floor(r.num / 100)) + p2(r.num % 100) + "</b></div></div>" +
+      "<div class='rc-valor'><span>Valor</span><b>" + reais(v) + "</b></div>" +
+      "<p>Recebi de <b>" + esc(c.inquilino) + "</b>" + (pe.cpf ? ", CPF " + esc(pe.cpf) : "") + ", a importância de <b>" + reais(v) + "</b> (" + extenso(v) + "), referente ao aluguel de <b>" + mesNome(p.ref) + "</b> (vencimento " + br(p.venc) + ") do imóvel <b>" + esc(im.nome) + "</b>" + (im.bairro ? ", bairro " + esc(im.bairro) : "") + ", dando plena quitação deste valor.</p>" +
+      "<table class='tabela rc-tab'>" + r.itens.map(function (x) { return "<tr><td>" + esc(x[0]) + "</td><td>" + (x[1] < 0 ? "− " : "") + reais(Math.abs(x[1])) + "</td></tr>"; }).join("") + "<tr><td><b>Total</b></td><td><b>" + reais(v) + "</b></td></tr></table>" +
+      "<p class='rc-mini'>Pago em " + br(p.pagoEm) + " por " + esc(r.forma) + "." + (r.obs ? " " + esc(r.obs) : "") + "</p>" +
+      "<p class='rc-local'>" + esc(D.ajustes.cidade) + ", " + data(p.pagoEm).toLocaleDateString("pt-BR", { day: "numeric", month: "long", year: "numeric" }) + ".</p>" +
+      "<div class='rc-ass'>" + esc(lo.nome) + (lo.doc ? "<br><small>" + esc(lo.doc) + "</small>" : "") + "</div></div>";
+  }
+  function recibo(pid, inquilinoVendo) {
+    var p = D.pagamentos.filter(function (x) { return x.id === pid; })[0], c = contrato(p.contratoId); garanteRecibo(p);
+    var link = linkBase() + "?inquilino=" + c.id;
+    var txt = "Olá, " + c.inquilino.split(" ")[0] + "! Recebemos o aluguel de " + mesNome(p.ref) + " (" + reais(p.valorPago || p.valor) + "). Obrigado!\nRecibo nº " + p.recibo.num + " disponível na sua área: " + link + "\n" + D.ajustes.dono;
+    modal(htmlRecibo(p) + "<div class='botoes'><button class='btn pri' data-imprimir>Imprimir / salvar PDF</button>" + (inquilinoVendo ? "" : "<a class='btn zap' target='_blank' rel='noopener' href='" + linkZap(c.telefone, txt) + "'>Enviar pelo WhatsApp</a>") + "</div>");
+  }
+  function telaRecibos() {
+    var b = buscaTxt.toLowerCase();
+    var ps = D.pagamentos.filter(function (p) { return p.pagoEm; }).filter(function (p) { var c = contrato(p.contratoId); return !b || (c.inquilino + " " + imovel(c.imovelId).nome).toLowerCase().indexOf(b) >= 0; })
+      .sort(function (a, c) { return a.pagoEm < c.pagoEm ? 1 : -1; }).slice(0, 80);
+    return "<button class='voltar' onclick='history.back()'>‹ Voltar</button><h1>Recibos</h1><p class='sub'>Todo aluguel recebido gera um recibo numerado, com a sua logo. Toque para ver, imprimir ou mandar.</p>" +
+      "<input class='busca' id='busca' placeholder='Buscar inquilino ou imóvel' value='" + esc(buscaTxt) + "'>" +
+      (ps.length ? "<div class='lista'>" + ps.map(function (p) { var c = contrato(p.contratoId); return "<div class='linha'><div class='info'><b>" + esc(c.inquilino) + "</b><span>" + (p.recibo ? "Nº " + p.recibo.num + " · " : "") + mesNome(p.ref) + " · pago " + br(p.pagoEm) + "</span></div><b>" + reais(p.valorPago || p.valor) + "</b><div class='acoes'><button class='btn' data-recibo='" + p.id + "'>" + (p.recibo ? "Ver recibo" : "Emitir recibo") + "</button></div></div>"; }).join("") + "</div>" : "<div class='vazio'>Nenhum recebimento ainda.</div>");
+  }
+
+  // ---------- inquilinos e ficha ----------
+  function contratosDa(pid) { return D.contratos.filter(function (c) { return c.pessoaId === pid; }); }
+  function telaInquilinos() {
+    var b = buscaTxt.toLowerCase();
+    var lista = D.pessoas.filter(function (p) { return !b || (p.nome + " " + p.cpf + " " + p.telefone).toLowerCase().indexOf(b) >= 0; }).sort(function (a, c) { return a.nome.localeCompare(c.nome); });
+    return "<div class='linha-topo'><h1>Inquilinos (" + D.pessoas.length + ")</h1><button class='btn pri' data-novapessoa>+ Inquilino</button></div>" +
+      "<input class='busca' id='busca' placeholder='Buscar por nome, CPF ou telefone' value='" + esc(buscaTxt) + "'>" +
+      (lista.length ? "<div class='lista'>" + lista.map(function (p) {
+        var c = contratosDa(p.id).filter(function (x) { return x.ativo; })[0];
+        var atr = c && D.pagamentos.some(function (q) { return q.contratoId === c.id && !q.pagoEm && data(q.venc) < HOJE; });
+        var selo = !c ? "<span class='selo futuro'>Sem contrato</span>" : atr ? "<span class='selo atraso'>Em atraso</span>" : "<span class='selo pago'>Em dia</span>";
+        return "<a class='linha' href='#ficha/" + p.id + "'><div class='info'><b>" + esc(p.nome) + "</b><span>" + (c ? esc(imovel(c.imovelId).nome) + " · " + reais(c.valor) : (p.telefone ? esc(p.telefone) : "Ficha sem contrato")) + "</span></div>" + selo + "<span class='seta'>›</span></a>";
+      }).join("") + "</div>" : "<div class='vazio'>Nenhum inquilino cadastrado.</div>");
+  }
+  function telaFicha(pid) {
+    var p = pessoa(pid); if (!p) return "<div class='vazio'>Ficha não encontrada.</div>";
+    var cs = contratosDa(pid), ativo = cs.filter(function (c) { return c.ativo; })[0];
+    var pags = D.pagamentos.filter(function (q) { return cs.some(function (c) { return c.id === q.contratoId; }); });
+    var pagos = pags.filter(function (q) { return q.pagoEm; }), emAtraso = pags.filter(function (q) { return !q.pagoEm && data(q.venc) < HOJE; });
+    var atrasou = pagos.filter(function (q) { return q.pagoEm > q.venc; }).length;
+    function lin(r, v) { return v ? "<tr><td>" + r + "</td><td>" + v + "</td></tr>" : ""; }
+    var h = "<button class='voltar' onclick='history.back()'>‹ Voltar</button><div class='linha-topo'><div><h1>" + esc(p.nome) + "</h1><p class='sub' style='margin:0'>Ficha do inquilino</p></div><button class='btn' data-editarpessoa='" + p.id + "'>Editar ficha</button></div>";
+    h += "<div class='numeros'><div class='num v'><small>Pagamentos feitos</small><b>" + pagos.length + "</b></div><div class='num " + (atrasou ? "r" : "") + "'><small>Pagou com atraso</small><b>" + atrasou + "x</b></div><div class='num " + (emAtraso.length ? "r" : "v") + "'><small>Em aberto vencido</small><b>" + reais(emAtraso.reduce(function (s, q) { return s + q.valor; }, 0)) + "</b></div><div class='num'><small>Cliente desde</small><b>" + (cs.length ? br(cs.map(function (c) { return c.inicio; }).sort()[0]).slice(3) : "—") + "</b></div></div>";
+    h += "<h2>Dados pessoais</h2><div class='cartao'><table class='tabela'>" + lin("CPF", esc(p.cpf) || "<span class='suave'>PENDENTE</span>") + lin("RG", esc(p.rg)) + lin("Nascimento", br(p.nascimento) !== "—" ? br(p.nascimento) : "") + lin("Estado civil", esc(p.estadoCivil)) + lin("Profissão", esc(p.profissao)) + lin("Renda mensal", p.renda ? reais(p.renda) : "") +
+      lin("WhatsApp", esc(p.telefone)) + lin("E-mail", esc(p.email)) + lin("Endereço anterior", esc(p.enderecoAnterior)) + "</table>" + (p.obs ? "<div class='nota' style='margin:12px 0 0'>" + esc(p.obs) + "</div>" : "") +
+      "<div class='botoes'>" + (p.telefone ? "<a class='btn zap' target='_blank' rel='noopener' href='" + linkZap(p.telefone, "Olá, " + p.nome.split(" ")[0] + "!") + "'>Chamar no WhatsApp</a>" : "") + "</div></div>";
+    var f = p.fiador || {};
+    h += "<h2>Fiador</h2><div class='cartao'>" + (f.nome ? "<table class='tabela'>" + lin("Nome", esc(f.nome)) + lin("CPF", esc(f.cpf)) + lin("Telefone", esc(f.telefone)) + lin("Endereço", esc(f.endereco)) + "</table>" : "<p class='sub' style='margin:0'>Sem fiador cadastrado.</p>") + "</div>";
+    h += "<h2>Documentos</h2><div class='cartao'>" + (p.docs.length ? "<div class='docs'>" + p.docs.map(function (d, i) { return "<div class='doc'>" + (d.tipo === "img" ? "<img src='" + d.data + "' alt=''>" : "<span class='pdf'>PDF</span>") + "<small>" + esc(d.nome) + "</small><div><a download='" + esc(d.nome) + "' href='" + d.data + "'>Baixar</a> · <button class='link' data-apagardoc='" + p.id + "|" + i + "'>Apagar</button></div></div>"; }).join("") + "</div>" : "<p class='sub' style='margin:0 0 6px'>RG, CPF, comprovante de renda e de endereço, contrato assinado em papel...</p>") +
+      "<label class='btn' style='margin-top:10px'>+ Anexar documento (foto ou PDF)<input type='file' id='anexo' data-pessoa='" + p.id + "' accept='image/*,application/pdf' hidden></label></div>";
+    h += "<h2>Contratos</h2>" + (cs.length ? "<div class='lista'>" + cs.map(function (c) { return "<a class='linha' href='#contrato/" + c.id + "'><div class='info'><b>" + esc(imovel(c.imovelId).nome) + "</b><span>" + br(c.inicio) + " a " + br(c.fim) + " · " + reais(c.valor) + "</span></div><span class='selo " + (c.ativo ? (c.assinatura === "assinado" ? "pago'>Vigente · assinado" : "vence'>Vigente · falta assinar") : "futuro'>Encerrado") + "</span><span class='seta'>›</span></a>"; }).join("") + "</div>" : "<div class='vazio'>Nenhum contrato.</div>");
+    if (!ativo) h += "<div class='botoes'><button class='btn pri' data-alugarpara='" + p.id + "'>Alugar um imóvel para este inquilino</button></div>";
+    h += "<h2>Últimos pagamentos</h2>" + (pags.length ? "<div class='lista'>" + pags.filter(function (q) { return dif(data(q.venc), HOJE) <= 40; }).sort(function (a, b) { return a.venc < b.venc ? 1 : -1; }).slice(0, 6).map(function (q) { return cartaoPagamento(q); }).join("") + "</div>" : "<p class='sub'>Sem pagamentos.</p>");
+    return h;
+  }
+  function formPessoa(pid, depois) {
+    var p = pid ? pessoa(pid) : novaPessoa(), f = p.fiador || {};
+    function campo(idc, rot, v, extra) { return "<div><label>" + rot + "</label><input id='" + idc + "' value='" + esc(v || "") + "' " + (extra || "") + "></div>"; }
+    modal("<h1>" + (pid ? "Editar ficha" : "Novo inquilino") + "</h1><label>Nome completo</label><input id='pNome' value='" + esc(p.nome) + "'>" +
+      "<div class='duas'>" + campo("pCpf", "CPF", p.cpf, "inputmode='numeric'") + campo("pRg", "RG", p.rg) + "</div>" +
+      "<div class='duas'>" + campo("pTel", "WhatsApp (com DDD)", p.telefone, "inputmode='tel'") + campo("pEmail", "E-mail", p.email, "type='email'") + "</div>" +
+      "<div class='duas'>" + campo("pNasc", "Nascimento", p.nascimento, "type='date'") + campo("pCivil", "Estado civil", p.estadoCivil) + "</div>" +
+      "<div class='duas'>" + campo("pProf", "Profissão", p.profissao) + campo("pRenda", "Renda mensal (R$)", p.renda, "inputmode='decimal'") + "</div>" +
+      "<label>Endereço anterior</label><input id='pEnd' value='" + esc(p.enderecoAnterior) + "'><label>Observações (só você vê)</label><textarea id='pObs'>" + esc(p.obs) + "</textarea>" +
+      "<h2>Fiador (se tiver)</h2><div class='duas'>" + campo("fNomeF", "Nome", f.nome) + campo("fCpfF", "CPF", f.cpf, "inputmode='numeric'") + "</div><div class='duas'>" + campo("fTelF", "Telefone", f.telefone, "inputmode='tel'") + campo("fEndF", "Endereço", f.endereco) + "</div>" +
+      "<div class='botoes'><button class='btn pri grande' id='okPessoa'>Salvar ficha</button></div>" + (pid && !contratosDa(pid).length ? "<div class='botoes'><button class='btn perigo' id='apagaPessoa'>Apagar ficha</button></div>" : ""));
+    $("#okPessoa").onclick = function () {
+      if (!$("#pNome").value.trim()) return toast("Escreva o nome.");
+      if (!pid) D.pessoas.push(p);
+      p.nome = $("#pNome").value.trim(); p.cpf = $("#pCpf").value.trim(); p.rg = $("#pRg").value.trim(); p.telefone = $("#pTel").value.trim(); p.email = $("#pEmail").value.trim();
+      p.nascimento = $("#pNasc").value; p.estadoCivil = $("#pCivil").value.trim(); p.profissao = $("#pProf").value.trim(); p.renda = parseFloat(String($("#pRenda").value).replace(/\./g, "").replace(",", ".")) || "";
+      p.enderecoAnterior = $("#pEnd").value.trim(); p.obs = $("#pObs").value; p.fiador = { nome: $("#fNomeF").value.trim(), cpf: $("#fCpfF").value.trim(), telefone: $("#fTelF").value.trim(), endereco: $("#fEndF").value.trim() };
+      contratosDa(p.id).forEach(function (c) { c.inquilino = p.nome; c.telefone = p.telefone; c.cpf = p.cpf; });
+      salvar(); fecharModal(); if (depois) depois(p); else if (!pid) location.hash = "ficha/" + p.id; else desenhar(); toast("Ficha salva.");
+    };
+    if ($("#apagaPessoa")) $("#apagaPessoa").onclick = function () { if (confirm("Apagar esta ficha?")) { D.pessoas = D.pessoas.filter(function (x) { return x.id !== pid; }); salvar(); fecharModal(); location.hash = "inquilinos"; } };
+  }
+
+  // ---------- contrato completo ----------
+  function meses(a, b) { var x = data(a), y = data(b); return (y.getFullYear() - x.getFullYear()) * 12 + y.getMonth() - x.getMonth() + (y.getDate() >= x.getDate() ? 0 : -1) + (y.getDate() + 1 >= x.getDate() ? 0 : 0); }
+  function textoContrato(c) {
+    var im = imovel(c.imovelId), p = pessoa(c.pessoaId) || {}, lo = locador(), f = p.fiador || {}, n = Math.max(1, Math.round(dif(data(c.fim), data(c.inicio)) / 30.4));
+    var k = 0; function cl(t, x) { k++; return "<h3>Cláusula " + k + "ª · " + t + "</h3><p>" + x + "</p>"; }
+    var qual = esc(p.nacionalidade || "brasileiro(a)") + (p.estadoCivil ? ", " + esc(p.estadoCivil) : "") + (p.profissao ? ", " + esc(p.profissao.toLowerCase()) : "") + (p.rg ? ", RG " + esc(p.rg) : "") + ", CPF " + (esc(p.cpf) || "________________");
+    var gar = c.garantia === "Fiador" ? "Como garantia, assina este contrato como FIADOR(A) e principal pagador(a), com renúncia ao benefício de ordem (arts. 827 e 835 do Código Civil), <b>" + (esc(f.nome) || "________________") + "</b>, CPF " + (esc(f.cpf) || "________________") + ", residente em " + (esc(f.endereco) || "________________") + ", responsável solidariamente por todas as obrigações deste contrato até a entrega efetiva das chaves."
+      : c.garantia === "Caução" ? "Como garantia, o LOCATÁRIO entrega ao LOCADOR caução em dinheiro de <b>" + reais(c.caucao) + "</b> (" + extenso(c.caucao) + "), limitada a três aluguéis (art. 38, § 2º, da Lei 8.245/91), que será devolvida ao fim da locação, descontados eventuais débitos e reparos."
+      : c.garantia === "Seguro fiança" ? "Como garantia, o LOCATÁRIO contrata seguro fiança locatícia, mantendo-o válido durante toda a locação."
+      : "As partes dispensam garantia locatícia, ficando facultado ao LOCADOR exigir o pagamento antecipado do aluguel apenas nas hipóteses do art. 42 da Lei 8.245/91.";
+    return "<div class='contrato-doc'><div class='rc-topo'>" + marcaHtml(46) + "<div class='rc-marca'><b>" + esc(D.ajustes.negocio) + "</b><small>Contrato de locação " + (c.finalidade === "Comercial" ? "não residencial" : "residencial") + "</small></div></div>" +
+      "<h2 class='ct-tit'>CONTRATO DE LOCAÇÃO DE IMÓVEL " + (c.finalidade === "Comercial" ? "NÃO RESIDENCIAL" : "RESIDENCIAL") + "</h2>" +
+      "<p><b>LOCADOR:</b> " + esc(lo.nome) + (lo.doc ? ", CPF/CNPJ " + esc(lo.doc) : "") + (lo.end ? ", com endereço em " + esc(lo.end) : "") + ".</p>" +
+      "<p><b>LOCATÁRIO:</b> " + esc(c.inquilino) + ", " + qual + (p.telefone ? ", telefone " + esc(p.telefone) : "") + (p.email ? ", e-mail " + esc(p.email) : "") + ".</p>" +
+      "<p>As partes acima celebram o presente contrato de locação, regido pela Lei nº 8.245/1991 (Lei do Inquilinato), nas cláusulas a seguir:</p>" +
+      cl("Do imóvel", "O LOCADOR dá em locação ao LOCATÁRIO o imóvel situado em <b>" + esc(im.nome) + "</b>" + (im.bairro ? ", bairro " + esc(im.bairro) : "") + ", " + esc(D.ajustes.cidade) + ", destinado exclusivamente a fins " + (c.finalidade === "Comercial" ? "comerciais" : "residenciais") + ", sendo vedada a mudança de destinação, a sublocação, a cessão ou o empréstimo, total ou parcial, sem autorização escrita do LOCADOR.") +
+      cl("Do prazo", "A locação terá prazo de <b>" + n + " meses</b>, com início em <b>" + br(c.inicio) + "</b> e término em <b>" + br(c.fim) + "</b>, data em que o LOCATÁRIO deverá restituir o imóvel livre e desocupado, salvo renovação assinada pelas partes.") +
+      cl("Do aluguel e do pagamento", "O aluguel mensal é de <b>" + reais(c.valor) + "</b> (" + extenso(c.valor) + "), com vencimento todo <b>dia " + c.diaVenc + "</b> de cada mês, pago por PIX" + (D.ajustes.pix && D.ajustes.pix.indexOf("exemplo") < 0 ? " (chave " + esc(D.ajustes.pix) + ")" : "") + " ou outro meio indicado pelo LOCADOR, que emitirá recibo de cada pagamento.") +
+      cl("Do atraso", "O pagamento após o vencimento sujeita o LOCATÁRIO a multa de <b>" + (c.multa || 0) + "%</b> sobre o valor devido, juros de mora de 1% ao mês, calculados dia a dia, e correção monetária, sem prejuízo da ação de despejo por falta de pagamento (art. 9º, III, da Lei 8.245/91).") +
+      cl("Do reajuste", "O aluguel será reajustado a cada 12 meses pela variação acumulada do <b>" + esc(c.indice) + "</b> ou, na sua falta, por outro índice oficial que o substitua.") +
+      cl("Dos encargos", "Correm por conta do LOCATÁRIO as despesas de consumo de água, energia elétrica, gás, telefone e internet, bem como o IPTU e as taxas incidentes sobre o imóvel durante a locação, salvo combinação em contrário escrita neste contrato.") +
+      cl("Da vistoria e conservação", "O LOCATÁRIO declara receber o imóvel no estado descrito no laudo de vistoria de entrada, registrado com fotos no sistema " + esc(D.ajustes.negocio) + ", que integra este contrato, obrigando-se a conservá-lo e a restituí-lo no mesmo estado, ressalvado o desgaste natural do uso. Reparos de danos causados pelo LOCATÁRIO, seus dependentes ou visitantes correm por sua conta. Benfeitorias dependem de autorização escrita e, salvo as necessárias, não serão indenizadas.") +
+      cl("Da garantia", gar) +
+      cl("Da devolução antecipada", "Se o LOCATÁRIO devolver o imóvel antes do fim do prazo, pagará multa equivalente a <b>três aluguéis</b>, proporcional ao tempo que faltar para o término (art. 4º da Lei 8.245/91), dispensada se a devolução decorrer de transferência de emprego, nos termos da lei, mediante aviso de 30 dias.") +
+      cl("Das vistorias e visitas", "O LOCADOR poderá vistoriar o imóvel mediante combinação prévia de dia e hora, e, nos 30 dias que antecedem o fim da locação, mostrá-lo a interessados.") +
+      (c.extras ? cl("Condições especiais", esc(c.extras).replace(/\n/g, "<br>")) : "") +
+      cl("Das comunicações e da assinatura eletrônica", "As partes aceitam como válidas as comunicações por WhatsApp e e-mail informados neste contrato e reconhecem a assinatura eletrônica deste instrumento, com registro de data, hora e dispositivo, como prova de autoria e concordância (art. 10, § 2º, da MP 2.200-2/2001).") +
+      cl("Do foro", "Fica eleito o foro da comarca de " + esc(D.ajustes.cidade.replace(/-..$/, "")) + " para dirimir as questões deste contrato.") +
+      "<p class='rc-local'>" + esc(D.ajustes.cidade) + ", " + data(c.inicio).toLocaleDateString("pt-BR", { day: "numeric", month: "long", year: "numeric" }) + ".</p>" +
+      "<div class='ct-ass'><div><span>" + (c.assinatura === "assinado" && c.assinaturaImg ? "" : "") + "</span>" + esc(lo.nome) + "<small>LOCADOR</small></div>" +
+      "<div>" + (c.assinatura === "assinado" && c.assinaturaImg ? "<img src='" + c.assinaturaImg + "' alt='assinatura'>" : "") + esc(c.inquilino) + "<small>LOCATÁRIO" + (c.assinatura === "assinado" ? " · assinado eletronicamente em " + br(c.assinadoEm) : "") + "</small></div>" +
+      (c.garantia === "Fiador" ? "<div>" + (esc(f.nome) || "&nbsp;") + "<small>FIADOR(A)</small></div>" : "") +
+      "<div>&nbsp;<small>TESTEMUNHA 1 · CPF</small></div><div>&nbsp;<small>TESTEMUNHA 2 · CPF</small></div></div>" +
+      (c.assinaturaRegistro ? "<p class='rc-mini'>Registro da assinatura eletrônica: " + esc(c.assinaturaRegistro) + "</p>" : "") + "</div>";
+  }
+  function telaContrato(cid) {
+    var c = contrato(cid); if (!c) return "<div class='vazio'>Contrato não encontrado.</div>";
+    var ass = c.assinatura === "assinado" ? "<span class='selo pago'>Assinado em " + br(c.assinadoEm) + "</span>" : "<span class='selo vence'>Falta assinar</span>";
+    return "<button class='voltar' onclick='history.back()'>‹ Voltar</button><div class='linha-topo'><div><h1>Contrato</h1><p class='sub' style='margin:0'>" + esc(c.inquilino) + " · " + esc(imovel(c.imovelId).nome) + "</p></div>" + ass + "</div>" +
+      "<div class='botoes' style='margin-bottom:12px'><button class='btn pri' data-imprimir>Imprimir / salvar PDF</button>" + (c.assinatura !== "assinado" ? "<button class='btn zap' data-assinatura='" + c.id + "'>Mandar para assinar</button>" : "") + "<button class='btn' data-editarcontrato='" + c.id + "'>Editar dados</button><a class='btn' href='#ficha/" + c.pessoaId + "'>Ficha do inquilino</a></div>" +
+      "<div class='nota'>Modelo com as cláusulas mais comuns da Lei do Inquilinato. Peça ao seu advogado para revisar uma vez; depois o app preenche sozinho em todo contrato.</div>" +
+      "<div class='cartao folha'>" + textoContrato(c) + "</div>";
+  }
+
+  // ---------- senha de acesso ----------
+  function telaTrava() {
+    $("#abas").hidden = true; $("#btnAjustes").hidden = true; document.body.classList.add("portal");
+    $("#tela").innerHTML = "<div class='trava'>" + marcaHtml(72) + "<h1>" + esc(D.ajustes.negocio) + "</h1><p class='sub'>Painel particular. Digite sua senha.</p><input id='pinIn' type='password' inputmode='numeric' autocomplete='current-password' placeholder='Senha'><button class='btn pri grande' id='pinOk'>Entrar</button></div>";
+    function tenta() { if ($("#pinIn").value === D.ajustes.pin) { sessionStorage.setItem("lg_ok", "1"); $("#abas").hidden = false; $("#btnAjustes").hidden = false; document.body.classList.remove("portal"); desenhar(); } else { toast("Senha errada."); $("#pinIn").value = ""; } }
+    $("#pinOk").onclick = tenta; $("#pinIn").onkeydown = function (e) { if (e.key === "Enter") tenta(); }; $("#pinIn").focus();
+  }
+
+  // ---------- solicitações (conversa inquilino ↔ dono) ----------
+  var TIPOS_SOL = ["Conserto / manutenção", "Dúvida", "Segunda via / pagamento", "Renovação ou saída", "Outro assunto"];
+  function migrarSolicitacoes(d) {
+    if (!d.solicitacoes) {
+      d.solicitacoes = (d.chamados || []).map(function (x) { return { id: x.id, contratoId: x.contratoId, tipo: "Conserto / manutenção", status: x.status === "aberto" ? "aberta" : "resolvida", lidaDono: false, lidaInq: true, mensagens: [{ de: "inq", texto: x.texto, data: x.data + "T09:12", foto: "" }] }; });
+    }
+    return d;
+  }
+  function abertasSol() { return D.solicitacoes.filter(function (s) { return s.status !== "resolvida"; }); }
+  function naoLidasDono() { return D.solicitacoes.filter(function (s) { return !s.lidaDono; }).length; }
+  function quando(t) { var d = new Date(t); return isNaN(d) ? br(String(t).slice(0, 10)) : d.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" }) + " " + d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }); }
+  function seloSol(s) { return { aberta: "<span class='selo vence'>Aberta</span>", andamento: "<span class='selo azul'>Em andamento</span>", resolvida: "<span class='selo pago'>Resolvida</span>" }[s.status]; }
+  function telaSolicitacoes() {
+    var ls = D.solicitacoes.slice().sort(function (a, b) { var x = a.mensagens[a.mensagens.length - 1].data, y = b.mensagens[b.mensagens.length - 1].data; return (a.status === "resolvida") - (b.status === "resolvida") || (x < y ? 1 : -1); });
+    return "<h1>Solicitações</h1><p class='sub'>Pedidos e mensagens que os inquilinos mandam pelo app. Responda aqui mesmo.</p>" +
+      (ls.length ? "<div class='lista'>" + ls.map(function (s) { var c = contrato(s.contratoId), u = s.mensagens[s.mensagens.length - 1]; return "<a class='linha' href='#solicitacao/" + s.id + "'><div class='info'><b>" + (!s.lidaDono ? "<i class='ponto'></i>" : "") + esc(s.tipo) + " · " + esc(c ? c.inquilino : "") + "</b><span>" + (u.de === "dono" ? "Você: " : "") + esc(u.texto).slice(0, 80) + " · " + quando(u.data) + "</span></div>" + seloSol(s) + "<span class='seta'>›</span></a>"; }).join("") + "</div>" : "<div class='vazio'>Nenhuma solicitação ainda. Quando um inquilino pedir algo pelo app, aparece aqui.</div>");
+  }
+  function htmlConversa(s, souInq) {
+    return "<div class='conversa'>" + s.mensagens.map(function (m) { var meu = souInq ? m.de === "inq" : m.de === "dono"; return "<div class='msg " + (meu ? "eu" : "ele") + "'>" + (m.foto ? "<img src='" + m.foto + "' alt=''>" : "") + (m.texto ? "<p>" + esc(m.texto).replace(/\n/g, "<br>") + "</p>" : "") + "<small>" + (meu ? "Você" : (m.de === "dono" ? esc(D.ajustes.negocio) : "Inquilino")) + " · " + quando(m.data) + "</small></div>"; }).join("") + "</div>" +
+      "<div class='responder'><textarea id='txtMsg' placeholder='Escreva sua mensagem'></textarea><div class='botoes'><label class='btn'>📷 Foto<input type='file' id='fotoMsg' accept='image/*' hidden></label><button class='btn pri' data-enviarmsg='" + s.id + "|" + (souInq ? "inq" : "dono") + "'>Enviar</button></div><div class='fotos' id='prevMsg'></div></div>";
+  }
+  function telaSolicitacao(sid) {
+    var s = D.solicitacoes.filter(function (x) { return x.id === sid; })[0]; if (!s) return "<div class='vazio'>Não encontrada.</div>";
+    if (!s.lidaDono) { s.lidaDono = true; salvar(); }
+    var c = contrato(s.contratoId);
+    return "<button class='voltar' onclick='history.back()'>‹ Voltar</button><div class='linha-topo'><div><h1>" + esc(s.tipo) + "</h1><p class='sub' style='margin:0'><a href='#ficha/" + c.pessoaId + "'>" + esc(c.inquilino) + "</a> · " + esc(imovel(c.imovelId).nome) + "</p></div>" + seloSol(s) + "</div>" +
+      "<div class='filtros'>" + [["aberta", "Aberta"], ["andamento", "Em andamento"], ["resolvida", "Resolvida"]].map(function (x) { return "<button data-statussol='" + s.id + "|" + x[0] + "' class='" + (s.status === x[0] ? "on" : "") + "'>" + x[1] + "</button>"; }).join("") + "</div>" +
+      htmlConversa(s, false) + (c.telefone ? "<div class='botoes'><a class='btn zap' target='_blank' rel='noopener' href='" + linkZap(c.telefone, "Olá, " + c.inquilino.split(" ")[0] + "! Respondi sua solicitação no app: " + linkBase() + "?inquilino=" + c.id) + "'>Avisar no WhatsApp que respondeu</a></div>" : "");
+  }
+  var fotoMsg = "";
+  function enviarMsg(sid, de) {
+    var s = D.solicitacoes.filter(function (x) { return x.id === sid; })[0], t = $("#txtMsg").value.trim();
+    if (!t && !fotoMsg) return toast("Escreva a mensagem.");
+    s.mensagens.push({ de: de, texto: t, data: new Date().toISOString(), foto: fotoMsg }); fotoMsg = "";
+    if (de === "inq") { s.lidaDono = false; if (s.status === "resolvida") s.status = "aberta"; } else { s.lidaInq = false; if (s.status === "aberta") s.status = "andamento"; }
+    salvar();
+  }
+
+  // ---------- tela "Mais" (celular) ----------
+  function telaMais() {
+    var n = naoLidasDono();
+    var it = [["#solicitacoes", "Solicitações dos inquilinos", n ? "<span class='selo atraso'>" + n + " nova" + (n > 1 ? "s" : "") + "</span>" : ""], ["#vistorias", "Vistorias", ""], ["#caixa", "Caixa (entradas e saídas)", ""], ["#recibos", "Recibos emitidos", ""], ["#ajustes", "Ajustes, marca e senha", ""], ["manual.html", "Manual de uso", ""]];
+    return "<h1>Mais</h1><div class='lista' style='margin-top:12px'>" + it.map(function (x) { return "<a class='linha' href='" + x[0] + "'" + (x[0].indexOf("#") ? " target='_blank'" : "") + "><div class='info'><b>" + x[1] + "</b></div>" + (x[2] || "<span></span>") + "<span class='seta'>›</span></a>"; }).join("") + "</div>";
+  }
+
+  // ---------- imóvel: cadastro completo e fotos ----------
+  function galeria(im) {
+    var f = im.fotos || [];
+    return "<div class='galeria'>" + f.map(function (u, i) { return "<figure><img src='" + u + "' alt='' data-verfoto='" + im.id + "|" + i + "'><button class='x' data-apagarfoto='" + im.id + "|" + i + "' aria-label='Apagar foto'>×</button></figure>"; }).join("") +
+      "<label class='add-foto'>+<span>Fotos</span><input type='file' id='fotosImovel' data-imovel='" + im.id + "' accept='image/*' multiple hidden></label></div>";
+  }
+  function fichaImovel(im) {
+    function lin(r, v) { return v ? "<tr><td>" + r + "</td><td>" + v + "</td></tr>" : ""; }
+    var t = lin("Quartos", im.quartos) + lin("Banheiros", im.banheiros) + lin("Vagas", im.vagas) + lin("Área", im.area ? im.area + " m²" : "") + lin("Aluguel sugerido", im.valorSugerido ? reais(im.valorSugerido) : "") + lin("IPTU (ano)", im.iptu ? reais(im.iptu) : "") + lin("Inscrição / matrícula", esc(im.matricula)) + lin("Instalação de água", esc(im.agua)) + lin("Instalação de luz", esc(im.luz));
+    return t ? "<div class='cartao'><table class='tabela'>" + t + "</table>" + (im.obs ? "<div class='nota' style='margin:12px 0 0'>" + esc(im.obs) + "</div>" : "") + "</div>" : (im.obs ? "<div class='nota'>" + esc(im.obs) + "</div>" : "");
+  }
+
   // ---------- formulários ----------
   function formImovel(iid) {
-    var im = iid ? imovel(iid) : { nome: "", tipo: "Casa", bairro: "", obs: "" };
-    modal("<h1>" + (iid ? "Editar imóvel" : "Novo imóvel") + "</h1><label>Endereço / nome</label><input id='fNome' value='" + esc(im.nome) + "' placeholder='Ex.: Casa Rua Goiás, 45'>" +
-      "<div class='duas'><div><label>Tipo</label><select id='fTipo'>" + ["Casa", "Apartamento", "Kitnet", "Comercial", "Lote", "Rural"].map(function (t) { return "<option" + (t === im.tipo ? " selected" : "") + ">" + t + "</option>"; }).join("") + "</select></div><div><label>Bairro</label><input id='fBairro' value='" + esc(im.bairro) + "'></div></div>" +
-      "<label>Observações</label><textarea id='fObs'>" + esc(im.obs) + "</textarea><div class='botoes'><button class='btn pri grande' id='okImovel'>Salvar</button></div>" + (iid ? "<div class='botoes'><button class='btn perigo' id='apagaImovel'>Apagar imóvel</button></div>" : ""));
+    var im = iid ? imovel(iid) : { nome: "", tipo: "Casa", bairro: "", obs: "", fotos: [] };
+    function campo(idc, rot, v, extra) { return "<div><label>" + rot + "</label><input id='" + idc + "' value='" + esc(v == null ? "" : v) + "' " + (extra || "") + "></div>"; }
+    modal("<h1>" + (iid ? "Editar imóvel" : "Cadastrar imóvel") + "</h1><label>Endereço completo</label><input id='fNome' value='" + esc(im.nome) + "' placeholder='Ex.: Casa Rua Goiás, 45'>" +
+      "<div class='duas'><div><label>Tipo</label><select id='fTipo'>" + ["Casa", "Apartamento", "Kitnet", "Comercial", "Galpão", "Lote", "Rural"].map(function (t) { return "<option" + (t === im.tipo ? " selected" : "") + ">" + t + "</option>"; }).join("") + "</select></div>" + campo("fBairro", "Bairro", im.bairro) + "</div>" +
+      "<div class='tres'>" + campo("fQua", "Quartos", im.quartos, "inputmode='numeric'") + campo("fBan", "Banheiros", im.banheiros, "inputmode='numeric'") + campo("fVag", "Vagas", im.vagas, "inputmode='numeric'") + "</div>" +
+      "<div class='duas'>" + campo("fArea", "Área (m²)", im.area, "inputmode='decimal'") + campo("fSug", "Aluguel sugerido (R$)", im.valorSugerido, "inputmode='decimal'") + "</div>" +
+      "<div class='duas'>" + campo("fIptu", "IPTU por ano (R$)", im.iptu, "inputmode='decimal'") + campo("fMat", "Inscrição / matrícula", im.matricula) + "</div>" +
+      "<div class='duas'>" + campo("fAgua", "Nº instalação de água", im.agua) + campo("fLuz", "Nº instalação de luz", im.luz) + "</div>" +
+      "<label>Observações</label><textarea id='fObs'>" + esc(im.obs) + "</textarea>" +
+      (iid ? "" : "<label>Fotos do imóvel</label><input type='file' id='fFotos' accept='image/*' multiple><div class='fotos' id='prevFotos'></div>") +
+      "<div class='botoes'><button class='btn pri grande' id='okImovel'>Salvar imóvel</button></div>" + (iid ? "<div class='botoes'><button class='btn perigo' id='apagaImovel'>Apagar imóvel</button></div>" : ""));
+    var novas = [];
+    if ($("#fFotos")) $("#fFotos").onchange = function (e) { Array.prototype.forEach.call(e.target.files, function (f) { reduzir(f, function (u) { novas.push(u); $("#prevFotos").innerHTML += "<img src='" + u + "'>"; }); }); };
+    function n(s) { return parseFloat(String($(s).value).replace(/\./g, "").replace(",", ".")) || ""; }
     $("#okImovel").onclick = function () {
       if (!$("#fNome").value.trim()) return toast("Escreva o endereço.");
       var novo = !iid; if (novo) { im.id = id(); D.imoveis.push(im); }
       im.nome = $("#fNome").value.trim(); im.tipo = $("#fTipo").value; im.bairro = $("#fBairro").value.trim(); im.obs = $("#fObs").value;
-      salvar(); fecharModal(); if (novo) location.hash = "imovel/" + im.id; else desenhar();
+      im.quartos = $("#fQua").value; im.banheiros = $("#fBan").value; im.vagas = $("#fVag").value; im.area = n("#fArea"); im.valorSugerido = n("#fSug"); im.iptu = n("#fIptu");
+      im.matricula = $("#fMat").value.trim(); im.agua = $("#fAgua").value.trim(); im.luz = $("#fLuz").value.trim();
+      im.fotos = (im.fotos || []).concat(novas);
+      salvar(); fecharModal(); if (novo) location.hash = "imovel/" + im.id; else desenhar(); toast("Imóvel salvo.");
     };
     if (iid) $("#apagaImovel").onclick = function () { if (!confirm("Apagar este imóvel e tudo dele?")) return; D.imoveis = D.imoveis.filter(function (x) { return x.id !== iid; }); var cs = D.contratos.filter(function (c) { return c.imovelId === iid; }).map(function (c) { return c.id; }); D.contratos = D.contratos.filter(function (c) { return c.imovelId !== iid; }); D.pagamentos = D.pagamentos.filter(function (p) { return cs.indexOf(p.contratoId) < 0; }); D.vistorias = D.vistorias.filter(function (v) { return v.imovelId !== iid; }); salvar(); fecharModal(); location.hash = "imoveis"; };
   }
 
-  function formContrato(iid, cid) {
-    var c = cid ? contrato(cid) : { inquilino: "", telefone: "", cpf: "", valor: "", diaVenc: 10, inicio: iso(HOJE), fim: iso(new Date(HOJE.getFullYear() + 1, HOJE.getMonth(), HOJE.getDate())) };
-    modal("<h1>" + (cid ? "Editar contrato" : "Novo inquilino") + "</h1><label>Nome do inquilino</label><input id='cNome' value='" + esc(c.inquilino) + "'>" +
-      "<div class='duas'><div><label>WhatsApp (com DDD)</label><input id='cTel' inputmode='tel' value='" + esc(c.telefone) + "'></div><div><label>CPF</label><input id='cCpf' inputmode='numeric' value='" + esc(c.cpf) + "'></div></div>" +
+  function formContrato(iid, cid, pessoaPre) {
+    var c = cid ? contrato(cid) : { pessoaId: pessoaPre || "", imovelId: iid || "", valor: "", diaVenc: 10, inicio: iso(HOJE), fim: iso(new Date(HOJE.getFullYear() + 1, HOJE.getMonth(), HOJE.getDate())), garantia: "Sem garantia", caucao: 0, indice: "IGP-M", multa: 10, finalidade: "Residencial", extras: "" };
+    if (!cid && iid && imovel(iid).valorSugerido) c.valor = imovel(iid).valorSugerido;
+    var livres = D.pessoas.filter(function (p) { return p.id === c.pessoaId || !contratosDa(p.id).some(function (x) { return x.ativo; }); });
+    var vagos = D.imoveis.filter(function (im) { return im.id === c.imovelId || !contratoDo(im.id); });
+    modal("<h1>" + (cid ? "Editar contrato" : "Novo contrato") + "</h1>" +
+      "<label>Inquilino</label><select id='cPes'><option value=''>+ Cadastrar inquilino novo</option>" + livres.map(function (p) { return "<option value='" + p.id + "'" + (p.id === c.pessoaId ? " selected" : "") + ">" + esc(p.nome) + "</option>"; }).join("") + "</select>" +
+      "<label>Imóvel</label><select id='cIm'>" + vagos.map(function (im) { return "<option value='" + im.id + "'" + (im.id === c.imovelId ? " selected" : "") + ">" + esc(im.nome) + "</option>"; }).join("") + "</select>" +
       "<div class='duas'><div><label>Valor do aluguel</label><input id='cValor' inputmode='decimal' value='" + c.valor + "'></div><div><label>Vence todo dia</label><input id='cDia' type='number' min='1' max='31' value='" + c.diaVenc + "'></div></div>" +
       "<div class='duas'><div><label>Início</label><input id='cIni' type='date' value='" + c.inicio + "'></div><div><label>Fim</label><input id='cFim' type='date' value='" + c.fim + "'></div></div>" +
-      "<div class='botoes'><button class='btn pri grande' id='okContrato'>Salvar</button></div>");
+      "<div class='duas'><div><label>Finalidade</label><select id='cFin'><option" + (c.finalidade === "Residencial" ? " selected" : "") + ">Residencial</option><option" + (c.finalidade === "Comercial" ? " selected" : "") + ">Comercial</option></select></div><div><label>Garantia</label><select id='cGar'>" + ["Sem garantia", "Fiador", "Caução", "Seguro fiança"].map(function (g) { return "<option" + (g === c.garantia ? " selected" : "") + ">" + g + "</option>"; }).join("") + "</select></div></div>" +
+      "<div class='tres'><div><label>Caução (R$)</label><input id='cCau' inputmode='decimal' value='" + (c.caucao || "") + "'></div><div><label>Reajuste</label><select id='cInd'>" + ["IGP-M", "IPCA", "INPC"].map(function (g) { return "<option" + (g === c.indice ? " selected" : "") + ">" + g + "</option>"; }).join("") + "</select></div><div><label>Multa atraso %</label><input id='cMul' inputmode='decimal' value='" + c.multa + "'></div></div>" +
+      "<label>Condições especiais (opcional)</label><textarea id='cExt' placeholder='Ex.: o inquilino pode ter um animal de pequeno porte'>" + esc(c.extras) + "</textarea>" +
+      "<div class='botoes'><button class='btn pri grande' id='okContrato'>Salvar contrato</button></div>");
+    function num(s) { return parseFloat(String($(s).value).replace(/\./g, "").replace(",", ".")) || 0; }
     $("#okContrato").onclick = function () {
-      var v = parseFloat(String($("#cValor").value).replace(/\./g, "").replace(",", "."));
-      if (!$("#cNome").value.trim() || !v) return toast("Preencha nome e valor.");
-      if (!cid) { c.id = id(); c.imovelId = iid; c.ativo = true; c.assinatura = "nao"; c.assinadoEm = ""; D.contratos.push(c); }
-      c.inquilino = $("#cNome").value.trim(); c.telefone = $("#cTel").value; c.cpf = $("#cCpf").value; c.valor = v; c.diaVenc = +$("#cDia").value || 10; c.inicio = $("#cIni").value; c.fim = $("#cFim").value;
-      D.pagamentos.forEach(function (p) { if (p.contratoId === c.id && !p.pagoEm) { p.valor = c.valor; var dv = data(p.venc); p.venc = iso(vencDoMes(dv.getFullYear(), dv.getMonth(), c.diaVenc)); } });
-      gerarParcelas(); salvar(); fecharModal(); desenhar(); toast("Contrato salvo.");
+      var v = num("#cValor"); if (!v) return toast("Coloque o valor do aluguel."); if (!$("#cIm").value) return toast("Cadastre um imóvel vago primeiro.");
+      var vals = { imovelId: $("#cIm").value, valor: v, diaVenc: +$("#cDia").value || 10, inicio: $("#cIni").value, fim: $("#cFim").value, finalidade: $("#cFin").value, garantia: $("#cGar").value, caucao: num("#cCau"), indice: $("#cInd").value, multa: num("#cMul"), extras: $("#cExt").value };
+      function grava(p) {
+        if (!cid) { c.id = id(); c.ativo = true; c.assinatura = "nao"; c.assinadoEm = ""; D.contratos.push(c); }
+        c.pessoaId = p.id; c.inquilino = p.nome; c.telefone = p.telefone; c.cpf = p.cpf;
+        Object.keys(vals).forEach(function (k) { c[k] = vals[k]; });
+        D.pagamentos.forEach(function (q) { if (q.contratoId === c.id && !q.pagoEm) { q.valor = c.valor; var dv = data(q.venc); q.venc = iso(vencDoMes(dv.getFullYear(), dv.getMonth(), c.diaVenc)); } });
+        gerarParcelas(); salvar(); location.hash = "contrato/" + c.id; desenhar(); toast("Contrato salvo. Confira e mande para assinar.");
+      }
+      var pid = $("#cPes").value;
+      if (pid) { fecharModal(); grava(pessoa(pid)); } else { fecharModal(); formPessoa(null, grava); }
     };
   }
 
@@ -476,12 +791,6 @@
       salvar(); fecharModal(); desenhar(); toast("Lançado.");
     };
   }
-  function recibo(pid) {
-    var p = D.pagamentos.filter(function (x) { return x.id === pid; })[0], c = contrato(p.contratoId), im = imovel(c.imovelId);
-    modal("<div style='padding:6px'><h1>Recibo de aluguel</h1><p>Recebi de <b>" + esc(c.inquilino) + "</b>" + (c.cpf ? " (CPF " + esc(c.cpf) + ")" : "") + " a quantia de <b>" + reais(p.valorPago || p.valor) + "</b>, referente ao aluguel de <b>" + mesNome(p.ref) + "</b> do imóvel <b>" + esc(im.nome) + "</b>.</p><p>Pago em " + br(p.pagoEm) + ".</p><p style='margin-top:40px'>_____________________________<br>" + esc(D.ajustes.dono) + "<br>" + esc(D.ajustes.negocio) + "</p></div>" +
-      "<div class='botoes'><button class='btn pri' onclick='window.print()'>Imprimir / PDF</button><a class='btn zap' target='_blank' rel='noopener' href='" + linkZap(c.telefone, "Olá, " + c.inquilino.split(" ")[0] + "! Recebemos o aluguel de " + mesNome(p.ref) + " (" + reais(p.valorPago || p.valor) + "). Obrigado! " + D.ajustes.dono) + "'>Confirmar pelo WhatsApp</a></div>");
-  }
-
   function reduzir(arq, cb) {
     if (!arq) return; var r = new FileReader();
     r.onload = function () { var img = new Image(); img.onload = function () { var m = 900, k = Math.min(1, m / Math.max(img.width, img.height)), cv = document.createElement("canvas"); cv.width = img.width * k; cv.height = img.height * k; cv.getContext("2d").drawImage(img, 0, 0, cv.width, cv.height); cb(cv.toDataURL("image/jpeg", 0.72)); }; img.src = r.result; };
@@ -494,15 +803,28 @@
     var t = $("#tela");
     var bs = $("#busca", t); if (bs) { bs.oninput = function () { buscaTxt = bs.value; var pos = bs.selectionStart; desenhar(); var n = $("#busca"); n.focus(); n.setSelectionRange(pos, pos); }; }
     t.onclick = function (e) {
+      var vf = e.target.closest("[data-verfoto]"); if (vf) { var a2 = vf.dataset.verfoto.split("|"); modal("<img src='" + imovel(a2[0]).fotos[+a2[1]] + "' style='width:100%;border-radius:12px'>"); return; }
       var b = e.target.closest("button,[data-novoimovel]"); if (!b) return; var d = b.dataset;
       if (d.filtro) { filtroAlug = d.filtro; desenhar(); }
-      else if (d.pagar) { var p = D.pagamentos.filter(function (x) { return x.id === d.pagar; })[0]; p.pagoEm = iso(HOJE); p.valorPago = p.valor; salvar(); desenhar(); toast("Recebimento registrado. ✔"); }
-      else if (d.desfazer) { var q = D.pagamentos.filter(function (x) { return x.id === d.desfazer; })[0]; q.pagoEm = ""; q.valorPago = 0; salvar(); desenhar(); }
+      else if (d.pagar) formRecebimento(d.pagar);
+      else if (d.desfazer) { if (!confirm("Desfazer este recebimento? O recibo deixa de valer.")) return; var q = D.pagamentos.filter(function (x) { return x.id === d.desfazer; })[0]; q.pagoEm = ""; q.valorPago = 0; delete q.recibo; salvar(); desenhar(); }
       else if (d.aviso) abrirAviso(d.aviso);
       else if (d.recibo) recibo(d.recibo);
       else if ("novoimovel" in d) formImovel();
       else if (d.editarimovel) formImovel(d.editarimovel);
       else if (d.novocontrato) formContrato(d.novocontrato);
+      else if ("novapessoa" in d) formPessoa();
+      else if (d.editarpessoa) formPessoa(d.editarpessoa);
+      else if (d.alugarpara) formContrato(null, null, d.alugarpara);
+      else if (d.apagardoc) { var ad = d.apagardoc.split("|"); if (confirm("Apagar este documento?")) { pessoa(ad[0]).docs.splice(+ad[1], 1); salvar(); desenhar(); } }
+      else if ("imprimir" in d) imprimir();
+      else if (d.enviarmsg) { var em = d.enviarmsg.split("|"); enviarMsg(em[0], em[1]); if (em[1] === "inq") telaPortal(new URLSearchParams(location.search).get("inquilino")); else desenhar(); }
+      else if (d.statussol) { var st = d.statussol.split("|"); D.solicitacoes.filter(function (x) { return x.id === st[0]; })[0].status = st[1]; salvar(); desenhar(); }
+      else if (d.apagarfoto) { var af = d.apagarfoto.split("|"); if (confirm("Apagar esta foto?")) { imovel(af[0]).fotos.splice(+af[1], 1); salvar(); desenhar(); } }
+      else if (d.abrirsol) { var qs = new URLSearchParams(location.search); qs.set("sol", d.abrirsol); history.pushState(null, "", "?" + qs.toString()); telaPortal(qs.get("inquilino")); }
+      else if (d.novasol) { var tx2 = $("#txtSol").value.trim(); if (!tx2) return toast("Escreva o que precisa."); var ns = { id: id(), contratoId: d.novasol, tipo: $("#tipoSol").value, status: "aberta", lidaDono: false, lidaInq: true, mensagens: [{ de: "inq", texto: tx2, data: new Date().toISOString(), foto: fotoMsg }] }; fotoMsg = ""; D.solicitacoes.push(ns); salvar(); telaPortal(d.novasol); toast("Enviado ao proprietário."); }
+      else if (d.vercontrato) modal(textoContrato(contrato(d.vercontrato)) + "<div class='botoes'><button class='btn pri' data-imprimir>Imprimir / salvar PDF</button></div>");
+      else if (d.reciboinq) recibo(d.reciboinq, true);
       else if (d.editarcontrato) formContrato(null, d.editarcontrato);
       else if (d.renovar) formRenovar(d.renovar);
       else if (d.assinatura) mandarAssinatura(d.assinatura);
@@ -521,15 +843,18 @@
       else if ("copiarpix" in d) { navigator.clipboard && navigator.clipboard.writeText(D.ajustes.pix); toast("PIX copiado."); }
       else if ("planilha" in d) planilha();
       else if ("copia" in d) baixar("leal-gestao-copia-" + iso(HOJE) + ".json", JSON.stringify(D), "application/json");
-      else if ("zerar" in d) { if (confirm("Apagar tudo e começar do zero? (Baixe uma cópia antes, se quiser guardar.)")) { var aj = D.ajustes; D = { versao: 1, imoveis: [], contratos: [], pagamentos: [], caixa: [], vistorias: [], chamados: [], avisos: [], ajustes: aj }; if (aj.pix.indexOf("exemplo") >= 0) aj.pix = ""; salvar(); location.hash = "imoveis"; desenhar(); } }
+      else if ("zerar" in d) { if (confirm("Apagar tudo e começar do zero? (Baixe uma cópia antes, se quiser guardar.)")) { var aj = D.ajustes; D = { versao: 1, imoveis: [], contratos: [], pagamentos: [], caixa: [], vistorias: [], chamados: [], avisos: [], pessoas: [], solicitacoes: [], ajustes: aj }; aj.proxRecibo = 1; if (aj.locadorNome === "Proprietário de exemplo") aj.locadorNome = ""; if (aj.pix.indexOf("exemplo") >= 0) aj.pix = ""; salvar(); location.hash = "imoveis"; desenhar(); } }
       else if ("salvarajustes" in d) salvarAjustes();
     };
     var rs = $("#restaurar"); if (rs) rs.onchange = function (e) { var f = e.target.files[0], r = new FileReader(); r.onload = function () { try { var x = JSON.parse(r.result); if (!x.imoveis) throw 0; D = x; salvar(); toast("Cópia restaurada."); location.hash = "inicio"; desenhar(); } catch (er) { toast("Arquivo inválido."); } }; r.readAsText(f); };
+    var ax = $("#anexo"); if (ax) ax.onchange = function (e) { var f = e.target.files[0], pid = ax.dataset.pessoa; if (!f) return; if (/^image\//.test(f.type)) reduzir(f, function (u) { pessoa(pid).docs.push({ nome: f.name, tipo: "img", data: u }); salvar(); desenhar(); }); else { if (f.size > 1500000) return toast("PDF grande demais (máx. 1,5 MB). Mande foto."); var r2 = new FileReader(); r2.onload = function () { pessoa(pid).docs.push({ nome: f.name, tipo: "pdf", data: r2.result }); salvar(); desenhar(); }; r2.readAsDataURL(f); } };
+    var fm = $("#fotoMsg"); if (fm) fm.onchange = function (e) { reduzir(e.target.files[0], function (u) { fotoMsg = u; $("#prevMsg").innerHTML = "<img src='" + u + "'>"; }); };
+    var fi = $("#fotosImovel"); if (fi) fi.onchange = function (e) { var im = imovel(fi.dataset.imovel), fs = Array.prototype.slice.call(e.target.files), n = fs.length; im.fotos = im.fotos || []; fs.forEach(function (f) { reduzir(f, function (u) { im.fotos.push(u); if (--n === 0) { salvar(); desenhar(); toast("Fotos guardadas."); } }); }); };
     var lg = $("#aLogo"); if (lg) lg.onchange = function (e) { reduzir(e.target.files[0], function (u) { D.ajustes.logo = u; salvar(); aplicarMarca(); toast("Logo colocada."); }); };
   }
   function salvarAjustes() {
     var a = D.ajustes;
-    a.negocio = $("#aNegocio").value.trim() || "Leal Gestão"; a.dono = $("#aDono").value.trim(); a.cor = $("#aCor").value; a.pix = $("#aPix").value.trim(); a.telefone = $("#aTel").value.trim();
+    a.negocio = $("#aNegocio").value.trim() || "Leal Gestão"; a.dono = $("#aDono").value.trim(); a.cor = $("#aCor").value; a.pix = $("#aPix").value.trim(); a.telefone = $("#aTel").value.trim(); a.locadorNome = $("#aLocNome").value.trim(); a.locadorDoc = $("#aLocDoc").value.trim(); a.cidade = $("#aCidade").value.trim() || "Coromandel-MG"; a.locadorEndereco = $("#aLocEnd").value.trim(); if (a.pin !== $("#aPin").value) { a.pin = $("#aPin").value; sessionStorage.setItem("lg_ok", "1"); }
     a.diasAntes = Math.max(1, +$("#aDias").value || 5); a.avisoNoDia = $("#aDia").checked;
     a.diasDepois = $("#aDepois").value.split(/[,; ]+/).map(Number).filter(Boolean);
     a.msgs = { antes: $("#mAntes").value, dia: $("#mDia").value, atraso: $("#mAtraso").value, renovar: $("#mRenovar").value };
@@ -543,6 +868,7 @@
     baixar("alugueis-" + iso(HOJE) + ".csv", "﻿" + linhas.map(function (l) { return l.map(function (v) { return '"' + String(v == null ? "" : v).replace(/"/g, '""') + '"'; }).join(";"); }).join("\r\n"), "text/csv");
   }
 
+  function imprimir() { var m = !$("#modal").hidden; document.body.classList.toggle("imprime-modal", m); window.print(); setTimeout(function () { document.body.classList.remove("imprime-modal"); }, 500); }
   // ---------- modal e aviso ----------
   function modal(html) { $("#conteudoModal").innerHTML = html; $("#modal").hidden = false; }
   function fecharModal() { $("#modal").hidden = true; }
@@ -552,6 +878,7 @@
   $("#btnAjustes").onclick = function () { location.hash = "ajustes"; };
   document.querySelectorAll(".abas button").forEach(function (b) { b.onclick = function () { buscaTxt = ""; location.hash = b.dataset.aba; }; });
   window.addEventListener("hashchange", desenhar);
+  window.addEventListener("popstate", function () { var q = new URLSearchParams(location.search); if (q.get("inquilino")) telaPortal(q.get("inquilino")); });
 
   gerarParcelas(); salvar(); desenhar();
   if ("serviceWorker" in navigator && location.protocol !== "file:") navigator.serviceWorker.register("sw.js").catch(function () {});

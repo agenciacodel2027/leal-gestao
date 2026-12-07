@@ -1,6 +1,6 @@
 // Guarda o app no aparelho para abrir rápido e até sem internet.
-var CACHE = "leal-gestao-v4";
-var ARQ = ["./", "index.html", "app.css?v=4", "app.js?v=4", "icone.svg", "manifest.webmanifest"];
+var CACHE = "leal-gestao-v6";
+var ARQ = ["./", "index.html", "app.css?v=6", "app.js?v=6", "icone.svg", "manifest.webmanifest"];
 self.addEventListener("install", function (e) { e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(ARQ); })); self.skipWaiting(); });
 self.addEventListener("activate", function (e) { e.waitUntil(caches.keys().then(function (ks) { return Promise.all(ks.filter(function (k) { return k !== CACHE; }).map(function (k) { return caches.delete(k); })); })); self.clients.claim(); });
 self.addEventListener("fetch", function (e) {
